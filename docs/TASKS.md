@@ -39,7 +39,7 @@ _Terakhir diperbarui: 6 Nov 2026_
 | 19 | Feedback tim 24 Okt: saran PPN + PPh otomatis masuk voucher, langkah pajak di bot Telegram, tutorial di dalam aplikasi, dokumentasi | Besar | 5/5 | ✅ |
 | 20 | Feedback 6 Nov: layar pengisian ala Accurate (layar penuh, pop up bukti, penanda kelengkapan), PPN dihapus, PPh dikurangi/ditambahkan per bukti, tabel dan lampiran voucher bisa diatur | Besar | 11/12 | 🔄 sisa reset data di database lokal (T20.11); `08ed446` |
 | 21 | Review Tahap 20 (6 Nov): tabel voucher bebas diubah (uraian PPh, baris tambahan, nominal PPh), sorot baris bukti aktif, unggah bukti tambahan di draf, dialog di dalam aplikasi, perbaikan Terapkan saran sistem, cara hitung PPh per voucher, tata letak lampiran global 1–10, lampiran ganda cukup sekali | Besar | 12/12 | ✅ |
-| 22 | Panduan dalam aplikasi per peran (PIC, Finance Reviewer, Service Lead): Pusat Panduan, alur lintas halaman yang membuka tab, penanda Klik/Isi/Periksa, bisa diputar ulang | Sedang | 7/7 | ✅ belum di-commit |
+| 22 | Panduan dalam aplikasi per peran (PIC, Finance Reviewer, Service Lead): Pusat Panduan, alur lintas halaman yang membuka tab, penanda Klik/Isi/Periksa, bisa diputar ulang | Sedang | 7/7 | ✅ |
 
 ---
 
@@ -416,7 +416,7 @@ Urutan: 6 (bug) → 7 → 3 → 1/2 → 8/9 → 4 → 5, supaya data pajak final
 
 ## Tahap 22 — Panduan dalam aplikasi per peran (6 Nov 2026)
 
-Status: **selesai dieksekusi 6 Nov 2026 (belum di-commit).** Jawaban open questions di 22.F, semua usulan 22.G disetujui, catatan eksekusi di 22.I. Dibangun di atas tutorial per halaman Tahap 19 (T19.3, `components/Tour.tsx`).
+Status: **selesai dieksekusi 6 Nov 2026 (`845ebb5`).** Jawaban open questions di 22.F, semua usulan 22.G disetujui, catatan eksekusi di 22.I. Dibangun di atas tutorial per halaman Tahap 19 (T19.3, `components/Tour.tsx`).
 
 ### 22.A Pemahaman permintaan
 
@@ -521,13 +521,13 @@ System Admin tidak mendapat panduan baru (lihat Q22.4).
 
 | ID | Tugas | Status | Commit |
 | --- | --- | --- | --- |
-| T22.1 | Mesin panduan: `route`, `tab`, `action`, `needs`, posisi di `sessionStorage` | [x] | belum di-commit |
-| T22.2 | Isi panduan PIC (P1–P6) dan perbarui tutorial halaman ke Tahap 21 | [x] | belum di-commit |
-| T22.3 | Isi panduan Finance Reviewer (R1–R3) dan Service Lead (L1) | [x] | belum di-commit |
-| T22.4 | Pusat Panduan: menu ?, panel, status ditonton, alur status, pintasan keyboard | [x] | belum di-commit |
-| T22.5 | Kartu sambutan pertama kali | [x] | belum di-commit |
-| T22.6 | Usulan U22.x yang disetujui | [x] | belum di-commit |
-| T22.7 | Test Playwright per peran, typecheck, build, cek tampilan desktop dan HP; catat ke T8.8 (User Guide) | [x] | belum di-commit |
+| T22.1 | Mesin panduan: `route`, `tab`, `action`, `needs`, posisi di `sessionStorage` | [x] | `845ebb5` |
+| T22.2 | Isi panduan PIC (P1–P6) dan perbarui tutorial halaman ke Tahap 21 | [x] | `845ebb5` |
+| T22.3 | Isi panduan Finance Reviewer (R1–R3) dan Service Lead (L1) | [x] | `845ebb5` |
+| T22.4 | Pusat Panduan: menu ?, panel, status ditonton, alur status, pintasan keyboard | [x] | `845ebb5` |
+| T22.5 | Kartu sambutan pertama kali | [x] | `845ebb5` |
+| T22.6 | Usulan U22.x yang disetujui | [x] | `845ebb5` |
+| T22.7 | Test Playwright per peran, typecheck, build, cek tampilan desktop dan HP; catat ke T8.8 (User Guide) | [x] | `845ebb5` |
 
 ### 22.I Catatan eksekusi
 
@@ -585,3 +585,4 @@ System Admin tidak mendapat panduan baru (lihat Q22.4).
 | 6 Nov 2026 | Hash `08ed446` diisi untuk Tahap 20 dan 21 (satu commit) |
 | 6 Nov 2026 | Tahap 22 ditambahkan (rencana, belum dieksekusi): panduan dalam aplikasi per peran, Pusat Panduan, open questions Q22.1–Q22.5, usulan U22.1–U22.5 |
 | 6 Nov 2026 | Tahap 22 dieksekusi (T22.1–T22.7 selesai, belum di-commit): panduan per peran yang bisa diputar ulang, Pusat Panduan, kartu sambutan, Langkah pertama, Perlu tindakan Anda, keadaan kosong, arti status, tombol ⓘ |
+| 6 Nov 2026 | Hash `845ebb5` diisi untuk Tahap 22 |
