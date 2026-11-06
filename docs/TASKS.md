@@ -37,8 +37,8 @@ _Terakhir diperbarui: 6 Nov 2026_
 | 17 | Perbaikan Multi-Invoice DSS, Deteksi Total Gambar, & Otomatisasi Pajak | Sedang | 7/7 | ✅ |
 | 18 | Sorting Tabel Riwayat & Akurasi Deteksi Pajak AI (Kontrak Jasa DSS & Eliminasi Kode Driver) | Sedang | 7/7 | ✅ |
 | 19 | Feedback tim 24 Okt: saran PPN + PPh otomatis masuk voucher, langkah pajak di bot Telegram, tutorial di dalam aplikasi, dokumentasi | Besar | 5/5 | ✅ |
-| 20 | Feedback 6 Nov: layar pengisian ala Accurate (layar penuh, pop up bukti, penanda kelengkapan), PPN dihapus, PPh dikurangi/ditambahkan per bukti, tabel dan lampiran voucher bisa diatur | Besar | 11/12 | 🔄 sisa reset data di database lokal (T20.11); belum di-commit |
-| 21 | Review Tahap 20 (6 Nov): tabel voucher bebas diubah (uraian PPh, baris tambahan, nominal PPh), sorot baris bukti aktif, unggah bukti tambahan di draf, dialog di dalam aplikasi, perbaikan Terapkan saran sistem, cara hitung PPh per voucher, tata letak lampiran global 1–10, lampiran ganda cukup sekali | Besar | 12/12 | ✅ belum di-commit |
+| 20 | Feedback 6 Nov: layar pengisian ala Accurate (layar penuh, pop up bukti, penanda kelengkapan), PPN dihapus, PPh dikurangi/ditambahkan per bukti, tabel dan lampiran voucher bisa diatur | Besar | 11/12 | 🔄 sisa reset data di database lokal (T20.11); `08ed446` |
+| 21 | Review Tahap 20 (6 Nov): tabel voucher bebas diubah (uraian PPh, baris tambahan, nominal PPh), sorot baris bukti aktif, unggah bukti tambahan di draf, dialog di dalam aplikasi, perbaikan Terapkan saran sistem, cara hitung PPh per voucher, tata letak lampiran global 1–10, lampiran ganda cukup sekali | Besar | 12/12 | ✅ |
 
 ---
 
@@ -129,7 +129,7 @@ _Terakhir diperbarui: 6 Nov 2026_
 
 ## Tahap 20 — Feedback 6 Nov 2026: layar pengisian ala Accurate, PPN dihapus, PPh ditambahkan, tabel & lampiran voucher bisa diatur
 
-Status: **dieksekusi 6 Nov 2026 (belum di-commit).** Sisa: reset data transaksi di database lokal (T20.11); pembaruan dokumen dicatat sebagai T8.8. Wireframe: https://claude.ai/artifact/8gsgA1WsE3eSRVJ4VnPrV6 (8 papan).
+Status: **dieksekusi 6 Nov 2026 (`08ed446`).** Sisa: reset data transaksi di database lokal (T20.11); pembaruan dokumen dicatat sebagai T8.8. Wireframe: https://claude.ai/artifact/8gsgA1WsE3eSRVJ4VnPrV6 (8 papan).
 
 ### 20.A Pemahaman permintaan
 
@@ -239,18 +239,18 @@ Urutan: 2 → 3 → 4/5/6 (backend) → 1 dan U1–U4 (frontend), supaya tampila
 
 | ID | Tugas | Status | Commit |
 | --- | --- | --- | --- |
-| T20.1 | Backend: PPN dihapus dari pajak, ekstraksi AI, pemisahan invoice, voucher, label | [x] | belum di-commit |
-| T20.2 | Bot Telegram: langkah PPN dihapus, pilihan cara hitung PPh | [x] | belum di-commit |
-| T20.3 | Backend: cara hitung PPh per bukti (`deduct`/`add`), total, voucher PDF, audit | [x] | belum di-commit |
-| T20.4 | Backend: Terapkan saran sistem per bukti dan semua bukti | [x] | belum di-commit |
-| T20.5 | Backend: tabel voucher bisa diubah (`voucher_rows`, migrasi, endpoint) | [x] | belum di-commit |
-| T20.6 | Backend: lampiran tampil/sembunyi, halaman, urutan, putar, tata letak 1–8 + saran | [x] | belum di-commit |
-| T20.7 | Frontend: kerangka form ala Accurate (tab, grid, footer live) untuk PIC & Reviewer | [x] | belum di-commit |
-| T20.8 | Frontend: penanda kelengkapan (U2) dan pintasan keyboard (U3) | [x] | belum di-commit |
-| T20.9 | Frontend: layar penuh, pop up (zoom/putar, U4), jendela terpisah | [x] | belum di-commit |
-| T20.10 | Frontend: panel pajak tanpa PPN + cara hitung PPh; tab Tabel voucher; tab Lampiran | [x] | belum di-commit |
+| T20.1 | Backend: PPN dihapus dari pajak, ekstraksi AI, pemisahan invoice, voucher, label | [x] | `08ed446` |
+| T20.2 | Bot Telegram: langkah PPN dihapus, pilihan cara hitung PPh | [x] | `08ed446` |
+| T20.3 | Backend: cara hitung PPh per bukti (`deduct`/`add`), total, voucher PDF, audit | [x] | `08ed446` |
+| T20.4 | Backend: Terapkan saran sistem per bukti dan semua bukti | [x] | `08ed446` |
+| T20.5 | Backend: tabel voucher bisa diubah (`voucher_rows`, migrasi, endpoint) | [x] | `08ed446` |
+| T20.6 | Backend: lampiran tampil/sembunyi, halaman, urutan, putar, tata letak 1–8 + saran | [x] | `08ed446` |
+| T20.7 | Frontend: kerangka form ala Accurate (tab, grid, footer live) untuk PIC & Reviewer | [x] | `08ed446` |
+| T20.8 | Frontend: penanda kelengkapan (U2) dan pintasan keyboard (U3) | [x] | `08ed446` |
+| T20.9 | Frontend: layar penuh, pop up (zoom/putar, U4), jendela terpisah | [x] | `08ed446` |
+| T20.10 | Frontend: panel pajak tanpa PPN + cara hitung PPh; tab Tabel voucher; tab Lampiran | [x] | `08ed446` |
 | T20.11 | Reset data transaksi trial; test backend & cypress; typecheck & build | 🔄 pytest 479 lulus (18 test integrasi Bedrock butuh kredensial AWS), typecheck & build lulus, dicek di browser (Playwright). Cypress belum dijalankan (binary belum terpasang). Reset data: jalankan di laptop, database lokal | — |
-| T20.12 | Catat ke Tahap 8: BRD/PRD/SOP/User Guide perlu diperbarui | [x] dicatat sebagai T8.8 | belum di-commit |
+| T20.12 | Catat ke Tahap 8: BRD/PRD/SOP/User Guide perlu diperbarui | [x] dicatat sebagai T8.8 | `08ed446` |
 
 ### 20.G Catatan eksekusi
 
@@ -263,7 +263,7 @@ Urutan: 2 → 3 → 4/5/6 (backend) → 1 dan U1–U4 (frontend), supaya tampila
 
 ## Tahap 21 — Review Tahap 20 (6 Nov 2026): tabel voucher bebas diubah, unggah bukti di draf, PPh per voucher, lampiran global
 
-Status: **selesai dieksekusi 6 Nov 2026, belum di-commit (menunggu review Naufal).** Jawaban open questions ada di 21.E, catatan eksekusi di 21.H. Dibangun di atas Tahap 20 yang belum di-commit. Referensi: voucher buatan tim `1702` (DSS, PPh 23 dipotong) dan `046-11-2026` (ORIX, PPh 21 ditambahkan + Biaya Admin), serta `samples/test_case_amiga/test_voucher bayar dss.pdf`.
+Status: **selesai dieksekusi 6 Nov 2026 (`08ed446`).** Jawaban open questions ada di 21.E, catatan eksekusi di 21.H. Dibangun di atas Tahap 20. Referensi: voucher buatan tim `1702` (DSS, PPh 23 dipotong) dan `046-11-2026` (ORIX, PPh 21 ditambahkan + Biaya Admin), serta `samples/test_case_amiga/test_voucher bayar dss.pdf`.
 
 ### 21.A Pemahaman permintaan
 
@@ -388,18 +388,18 @@ Urutan: 6 (bug) → 7 → 3 → 1/2 → 8/9 → 4 → 5, supaya data pajak final
 
 | ID | Tugas | Status | Commit |
 | --- | --- | --- | --- |
-| T21.1 | Test + perbaikan Terapkan saran sistem (per bukti & semua bukti) | [x] | belum di-commit |
-| T21.2 | Migrasi `pph_method` + `attachment_settings` | [x] | belum di-commit |
-| T21.3 | Cara hitung PPh per voucher: Unggah, endpoint, panel pajak, bot Telegram | [x] | belum di-commit |
-| T21.4 | Tabel voucher: baris tambahan + `extra_total` di ringkasan | [x] | belum di-commit |
-| T21.5 | Tabel voucher: nominal PPh dari tabel → pajak bukti | [x] | belum di-commit |
-| T21.6 | Tabel voucher: semua uraian bisa diubah + sorot baris bukti aktif | [x] | belum di-commit |
-| T21.7 | Lampiran: tata letak global 1–10 + saran sistem | [x] | belum di-commit |
-| T21.8 | Lampiran: halaman sama dilampirkan sekali | [x] | belum di-commit |
-| T21.9 | Unggah bukti tambahan di draf (endpoint + dialog) | [x] | belum di-commit |
-| T21.10 | `ConfirmDialog` menggantikan `confirm()` | [x] | belum di-commit |
-| T21.11 | Usulan U21.x yang disetujui | [x] | belum di-commit |
-| T21.12 | Test lengkap, typecheck, build, cek tampilan; catat dokumen (T8.8) | [x] | belum di-commit |
+| T21.1 | Test + perbaikan Terapkan saran sistem (per bukti & semua bukti) | [x] | `08ed446` |
+| T21.2 | Migrasi `pph_method` + `attachment_settings` | [x] | `08ed446` |
+| T21.3 | Cara hitung PPh per voucher: Unggah, endpoint, panel pajak, bot Telegram | [x] | `08ed446` |
+| T21.4 | Tabel voucher: baris tambahan + `extra_total` di ringkasan | [x] | `08ed446` |
+| T21.5 | Tabel voucher: nominal PPh dari tabel → pajak bukti | [x] | `08ed446` |
+| T21.6 | Tabel voucher: semua uraian bisa diubah + sorot baris bukti aktif | [x] | `08ed446` |
+| T21.7 | Lampiran: tata letak global 1–10 + saran sistem | [x] | `08ed446` |
+| T21.8 | Lampiran: halaman sama dilampirkan sekali | [x] | `08ed446` |
+| T21.9 | Unggah bukti tambahan di draf (endpoint + dialog) | [x] | `08ed446` |
+| T21.10 | `ConfirmDialog` menggantikan `confirm()` | [x] | `08ed446` |
+| T21.11 | Usulan U21.x yang disetujui | [x] | `08ed446` |
+| T21.12 | Test lengkap, typecheck, build, cek tampilan; catat dokumen (T8.8) | [x] | `08ed446` |
 
 ### 21.H Catatan eksekusi
 
@@ -455,3 +455,4 @@ Urutan: 6 (bug) → 7 → 3 → 1/2 → 8/9 → 4 → 5, supaya data pajak final
 | 6 Nov 2026 | Tahap 20 dieksekusi (T20.1–T20.10 selesai, belum di-commit): PPN dihapus, cara hitung PPh per bukti, Terapkan saran sistem per bukti, tabel voucher dan lampiran bisa diatur, layar pengisian ala Accurate dengan penanda kelengkapan, layar penuh, pop up dan jendela bukti terpisah, pintasan keyboard. T20.11 sebagian, T20.12 dicatat sebagai T8.8 |
 | 6 Nov 2026 | Tahap 21 ditambahkan (rencana, belum dieksekusi): 10 poin review Tahap 20, penyebab perbaikan, langkah, test, open questions Q21.1–Q21.8, usulan U21.1–U21.5 |
 | 6 Nov 2026 | Tahap 21 dieksekusi (T21.1–T21.12 selesai, belum di-commit): Terapkan saran sistem diperbaiki, PPh per voucher (web dan bot), tabel voucher bebas diubah dengan baris tambahan, unggah bukti di draf, dialog konfirmasi, lampiran global 1–10 dan halaman sama sekali saja |
+| 6 Nov 2026 | Hash `08ed446` diisi untuk Tahap 20 dan 21 (satu commit) |
