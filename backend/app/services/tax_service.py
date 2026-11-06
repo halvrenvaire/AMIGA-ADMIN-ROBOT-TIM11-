@@ -8,12 +8,15 @@ Pilihan pajak disimpan di data per invoice (`document_files.data["tax"]`) besert
 dipilih, sehingga perubahan tabel tarif tidak mengubah draf atau voucher yang sudah ada.
 
 Tahap 9 (feedback owner 20 Okt 2026):
-- PPN per invoice: terpisah di bawah rincian / sudah termasuk harga / tidak ada; tarif bisa dipilih (bawaan 11%).
-  Baris PPN tidak menjadi dasar PPh. Voucher tetap membayar total invoice; selisih PPN invoice dengan hitungan
-  sistem hanya diberi peringatan.
 - PPh "satu jenis untuk seluruh invoice" (bawaan) atau "berbeda per baris": PIC memilih baris untuk tiap jenis
   PPh (`line_items[i]["pph"]`); potongan dihitung per jenis dari DPP baris yang dipilih.
 - Saran PPh per baris dari aturan kata kunci (tanpa AI); AI hanya bila PIC memintanya.
+
+Tahap 20 (feedback 6 Nov 2026):
+- PPN tidak lagi masuk ranah pengisian: tidak ada deteksi, pengaturan, maupun perhitungan PPN. Bila PPN tercetak di
+  bukti, nilainya cukup menjadi bagian total bukti. Semua baris rincian adalah baris biasa (DPP = subtotal).
+- Cara hitung PPh per bukti (`tax["method"]`): "deduct" (bawaan) = jumlah bukti dikurangi PPh (dipotong dari vendor),
+  "add" = jumlah bukti ditambah PPh (ditanggung perusahaan). PPh = tarif x DPP pada keduanya.
 """
 import json
 import logging
@@ -32,17 +35,6 @@ log = logging.getLogger(__name__)
 NONE = "NONE"
 # Badan usaha (bukan orang pribadi): PPh 21 tidak berlaku, jasa badan dipotong PPh 23
 ENTITY = re.compile(r"^\s*(pt|cv|ud|pd|fa|firma|koperasi|yayasan|perum|persero)\b\.?|\b(tbk|persero)\b", re.I)
-# Baris PPN/pajak di rincian: tidak ikut DPP PPh dan tidak dicetak di voucher (feedback owner 20 Okt 2026:
-# PPN tidak diperhitungkan lagi, yang dipakai total invoice). Hanya baris yang DIAWALI kata pajak, supaya
-# barang seperti "Jasa servis (termasuk PPN)" tidak ikut tersembunyi. Awalan "[INV-001] " dari invoice gabungan
-# dilewati.
-VAT_LINE = re.compile(r"^\s*(\[[^\]]*\]\s*)?((jumlah|total|nilai)\s+)?(ppn|vat|pajak pertambahan|pb\s?1|pajak restoran)\b",
-                      re.IGNORECASE)  # mis. "PPN 11%", "Jumlah PPN (Pajak Pertambahan Nilai)", "Total VAT"
-
-
-def is_vat_line(description: str | None) -> bool:
-    return bool(VAT_LINE.match(description or ""))
-
 # Cadangan berbasis kata kunci bila AI tidak tersedia; urutan = prioritas
 RULES: list[tuple[str, re.Pattern, str]] = [
     ("PPH26", re.compile(r"\b(ltd|inc|llc|pte|gmbh|corp(oration)?|luar negeri|overseas|usd|sgd)\b", re.I),
@@ -78,6 +70,8 @@ class Suggestion:
     source: str  # "ai" atau "aturan"
     # Dasar potongan yang disarankan bila invoice memisahkan imbalan jasa dari penggantian biaya; None = DPP otomatis
     base: Decimal | None = None
+    # Tahap 21: dasar potongan dari imbalan jasa yang dibaca AI tetapi belum pasti; PIC perlu mencocokkannya
+    base_check: bool = False
 
 
 def rates(db) -> dict[str, TaxRate]:
@@ -104,8 +98,8 @@ def _text_of(data: dict) -> str:
 
 def service_fee(data: dict) -> Decimal | None:
     """Imbalan jasa penerbit (mis. Management Fee) bila invoice memisahkannya dari penggantian biaya. Nilainya hanya dari
-    pembacaan yang sudah dicocokkan dengan PPN tercetak (extraction_service.fee_from_amounts / fee_matches_vat), tidak
-    ditebak dari total atau rasio PPN: tebakan bisa membuat invoice biasa ikut dipotong PPh 23 dari DPP yang salah."""
+    label blok ringkasan atau komponen biaya (extraction_service.fee_from_amounts / service_fee_from_components),
+    tidak ditebak dari total: tebakan bisa membuat invoice biasa ikut dipotong PPh 23 dari DPP yang salah."""
     if data.get("service_fee_unverified"):
         return None
     try:
@@ -115,6 +109,20 @@ def service_fee(data: dict) -> Decimal | None:
     return value if value is not None and value > 0 else None
 
 
+def fee_hint(data: dict) -> tuple[Decimal | None, bool]:
+    """Imbalan jasa untuk saran PPh 23 (Tahap 21): yang sudah pasti, atau yang dibaca AI tetapi belum pasti (True =
+    belum pasti). Sejak PPN dihapus (Tahap 20) imbalan jasa DSS selalu belum pasti, sehingga tanpa ini saran sistem
+    untuk DSS jatuh ke "tanpa PPh"."""
+    fee = service_fee(data)
+    if fee is not None:
+        return fee, False
+    try:
+        value = Decimal(str(data.get("service_fee_unverified"))) if data.get("service_fee_unverified") not in (None, "") else None
+    except ArithmeticError:
+        return None, False
+    return (value, True) if value is not None and value > 0 else (None, False)
+
+
 def _money(value: Decimal) -> str:
     return f"Rp {value:,.0f}".replace(",", ".")
 
@@ -122,10 +130,11 @@ def _money(value: Decimal) -> str:
 def with_service_fee_base(sug: Suggestion, data: dict) -> Suggestion:
     """PPh 23 atas invoice yang memisahkan imbalan jasa dari penggantian biaya (gaji, BPJS, lembur) dipotong dari
     imbalan jasanya saja. Nilainya disalin dari invoice; PIC bisa mengubahnya."""
-    fee = service_fee(data)
+    fee, unsure = fee_hint(data)
     if fee is not None and sug.code == "PPH23":
-        sug.base = fee
-        sug.reason = (f"{sug.reason.rstrip('.')}. Dasar potongan hanya imbalan jasa {_money(fee)}, "
+        sug.base, sug.base_check = fee, unsure
+        check = " (dibaca AI, cocokkan dengan invoice)" if unsure else ""
+        sug.reason = (f"{sug.reason.rstrip('.')}. Dasar potongan hanya imbalan jasa {_money(fee)}{check}, "
                       f"bukan penggantian biaya (gaji, BPJS, lembur)")[:300]
     return sug
 
@@ -137,7 +146,7 @@ def suggest_by_rules(data: dict, reimburse: bool) -> Suggestion:
     for code, pattern, reason in RULES:
         if pattern.search(text):
             return Suggestion(code, reason, "aturan")
-    if service_fee(data) is not None and ENTITY.search(data.get("vendor_name") or ""):
+    if fee_hint(data)[0] is not None and ENTITY.search(data.get("vendor_name") or ""):
         return Suggestion("PPH23", "Invoice memisahkan imbalan jasa (fee) dari penggantian biaya", "aturan")
     return Suggestion(NONE, "Pembelian barang; umumnya tidak dipotong PPh", "aturan")
 
@@ -149,7 +158,7 @@ def suggest(bedrock, items: list[dict], reimburse: bool, valid: set[str]) -> lis
         return fallback
     listing = "\n".join(f"{i}. Vendor: {d.get('vendor_name') or '-'}; rincian: "
                         f"{'; '.join((li.get('description') or '-') for li in (d.get('line_items') or [])[:12]) or d.get('service_description') or d.get('description') or '-'}"
-                        f"{'; imbalan jasa terpisah: ' + _money(service_fee(d)) if service_fee(d) else ''}"
+                        f"{'; imbalan jasa terpisah: ' + _money(fee_hint(d)[0]) if fee_hint(d)[0] else ''}"
                         for i, d in enumerate(items, start=1))
     try:
         text = bedrock.generate(SYSTEM_PROMPT, [{"role": "user", "content": listing}], max_tokens=400, temperature=0)
@@ -166,7 +175,7 @@ def suggest(bedrock, items: list[dict], reimburse: bool, valid: set[str]) -> lis
         if code == "PPH21" and ENTITY.search(data.get("vendor_name") or "") and "PPH23" in valid:
             # Pengaman: AI kadang memilih PPh 21 untuk jasa oleh badan usaha
             code, reason = "PPH23", "Jasa oleh badan usaha (PT/CV), bukan orang pribadi"
-        if (code == NONE and service_fee(data) is not None and ENTITY.search(data.get("vendor_name") or "")
+        if (code == NONE and fee_hint(data)[0] is not None and ENTITY.search(data.get("vendor_name") or "")
                 and "PPH23" in valid):
             # Pengaman: invoice badan usaha yang memisahkan imbalan jasa (fee) tetap dikenai PPh 23 atas fee-nya
             code, reason = "PPH23", "Invoice memisahkan imbalan jasa (fee) dari penggantian biaya"
@@ -174,21 +183,16 @@ def suggest(bedrock, items: list[dict], reimburse: bool, valid: set[str]) -> lis
     return result
 
 
-# Tahap 15: "excluded" = harga belum termasuk PPN, PPN ditambahkan (DPP + tarif x DPP). "separate" (PPN terpisah,
-# sebelum Tahap 15) dibaca sebagai "excluded": logikanya sama (keputusan owner 22 Okt 2026, data masih uji coba).
-VAT_MODES = ("excluded", "included", "none")
-LEGACY_VAT_MODES = {"separate": "excluded"}
-DEFAULT_VAT_RATE = Decimal(11)
 LINE = "LINE"  # kode pajak invoice bila PPh dipilih per baris
-VAT_TOLERANCE = Decimal(100)  # selisih PPN invoice vs hitungan sistem yang dianggap pembulatan
+DEDUCT, ADD = "deduct", "add"  # cara hitung PPh (Tahap 20; Tahap 21: satu untuk seluruh voucher)
+METHODS = (DEDUCT, ADD)
+METHOD_LABELS = {DEDUCT: "PPh dikurangi", ADD: "PPh ditambahkan"}
 
 
-def line_is_vat(li: dict) -> bool:
-    """Baris PPN: pilihan PIC (`kind`) bila ada; selain itu dari uraian (diawali kata pajak)."""
-    kind = li.get("kind")
-    if kind in ("vat", "item"):
-        return kind == "vat"
-    return is_vat_line(li.get("description"))
+def method_of(tax: dict | None) -> str:
+    """Cara hitung PPh satu bukti; data lama tanpa pilihan = dikurangi."""
+    m = (tax or {}).get("method")
+    return m if m in METHODS else DEDUCT
 
 
 def _dec(value) -> Decimal | None:
@@ -196,109 +200,21 @@ def _dec(value) -> Decimal | None:
 
 
 def item_lines(data: dict) -> list[tuple[int, dict]]:
-    """Baris barang/jasa (bukan baris PPN) beserta indeksnya di rincian."""
-    return [(i, li) for i, li in enumerate(data.get("line_items") or []) if not line_is_vat(li)]
+    """Baris rincian beserta indeksnya. Sejak Tahap 20 semua baris adalah baris biasa (tidak ada baris PPN khusus)."""
+    return list(enumerate(data.get("line_items") or []))
 
 
-def vat_settings(tax: dict | None, data: dict) -> dict:
-    """Pengaturan PPN satu invoice. Bawaan: "belum termasuk PPN" (ditambahkan) bila ada baris PPN, selain itu "tidak ada"; tarif 11%;
-    rincian PPN tidak dicetak di voucher (PPN dilebur ke nilai barang)."""
-    v = (tax or {}).get("vat") or {}
-    mode = LEGACY_VAT_MODES.get(v.get("mode"), v.get("mode"))
-    if mode not in VAT_MODES:
-        mode = "excluded" if any(line_is_vat(li) for li in data.get("line_items") or []) else "none"
-    rate = _dec(v.get("rate")) or DEFAULT_VAT_RATE
-    out = {"mode": mode, "rate": _num(rate), "show": bool(v.get("show"))}
-    if v.get("amount") not in (None, ""):
-        out["amount"] = _num(_dec(v["amount"]))  # PPN diisi manual PIC (hitung otomatis dimatikan)
-    return out
+def line_dpp(li: dict) -> Decimal:
+    """DPP satu baris = subtotalnya."""
+    return _dec(li.get("subtotal")) or Decimal(0)
 
 
-def total_dpp(total: Decimal | None, vat: dict) -> Decimal | None:
-    """DPP invoice tanpa rincian (mode total saja). Harga belum termasuk PPN (ditambahkan): DPP = total.
-    Harga sudah termasuk PPN: total = DPP + PPN, jadi DPP = total x 100 / (100 + tarif)."""
-    if total is None or vat["mode"] in ("none", "excluded"):
-        return total
-    return (total * 100 / (100 + Decimal(vat["rate"]))).quantize(Decimal(1), rounding=ROUND_HALF_UP)
-
-
-def line_dpp(li: dict, vat: dict) -> Decimal:
-    """DPP satu baris: harga sebelum PPN. Bila harga sudah termasuk PPN, dihitung mundur dari subtotal."""
-    sub = _dec(li.get("subtotal")) or Decimal(0)
-    if vat["mode"] == "included" and li.get("vat") is not False:
-        rate = Decimal(vat["rate"])
-        return (sub * 100 / (100 + rate)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-    return sub
-
-
-def printed_vat(data: dict) -> Decimal | None:
-    """PPN yang tercetak di invoice (disalin AI), bila ada."""
-    value = _dec(data.get("vat_printed"))
-    return value if value is not None and value > 0 else None
-
-
-def suggest_vat(data: dict) -> dict | None:
-    """Saran PPN dari pembacaan invoice (mode total saja): PPN tercetak berarti total invoice sudah termasuk PPN.
-    Nilai PPN memakai angka tercetak, bukan tarif x total: pada invoice jasa seperti DSS, PPN hanya dikenakan atas
-    imbalan jasa sehingga tarif x total akan salah."""
-    vat = printed_vat(data)
-    if vat is None or item_lines(data):
-        return None
-    return {"mode": "included", "rate": _num(DEFAULT_VAT_RATE), "amount": _num(vat),
-            "reason": f"PPN {_money(vat)} tercetak di invoice dan sudah termasuk dalam total tagihan"}
-
-
-def default_base(data: dict, vat: dict | None = None) -> Decimal | None:
-    """DPP awal: jumlah DPP rincian tanpa baris PPN; bila tidak ada rincian, total invoice."""
-    vat = vat or vat_settings(data.get("tax"), data)
-    lines = [li for _, li in item_lines(data) if li.get("subtotal") not in (None, "")]
-    base = sum((line_dpp(li, vat) for li in lines), Decimal(0))
+def default_base(data: dict) -> Decimal | None:
+    """DPP awal: jumlah subtotal rincian; bila tidak ada rincian, total bukti."""
+    base = sum((line_dpp(li) for _, li in item_lines(data) if li.get("subtotal") not in (None, "")), Decimal(0))
     if base > 0:
         return base
-    total = Decimal(str(data["total"])) if data.get("total") not in (None, "") else None
-    if not item_lines(data) and vat["mode"] == "included" and total is not None and printed_vat(data) is not None:
-        return total - printed_vat(data)  # DPP = total - PPN tercetak
-    return total_dpp(total, vat) if not item_lines(data) else total
-
-
-def vat_breakdown(data: dict, vat: dict | None = None) -> dict:
-    """PPN satu invoice: nilai yang termasuk di total tagihan, hitungan sistem, dan peringatan bila berbeda.
-    Voucher tetap membayar total invoice (yang ditagih vendor); peringatan tidak memblokir."""
-    vat = vat or vat_settings(data.get("tax"), data)
-    lines = data.get("line_items") or []
-    items = [li for _, li in item_lines(data)]
-    rate = Decimal(vat["rate"])
-    taxed = [li for li in items if li.get("vat") is not False]
-    stated_lines = [_dec(li.get("subtotal")) or Decimal(0) for li in lines if line_is_vat(li)]
-    stated = sum(stated_lines, Decimal(0)) if stated_lines else None
-    item_sum = sum((_dec(li.get("subtotal")) or Decimal(0) for li in items), Decimal(0))
-    total = _dec(data.get("total"))
-    warning = None
-    if vat.get("amount") is not None:
-        # Diisi manual PIC: dipakai apa adanya, tanpa hitungan dan peringatan sistem
-        amount = computed = Decimal(vat["amount"]) if vat["mode"] != "none" else Decimal(0)
-    elif vat["mode"] == "excluded":
-        # Harga belum termasuk PPN: PPN = tarif x DPP, ditambahkan ke harga. Tanpa rincian: DPP = total invoice
-        base = sum((line_dpp(li, vat) for li in taxed), Decimal(0)) if items else (total or Decimal(0))
-        amount = computed = (base * rate / 100).quantize(Decimal(1), rounding=ROUND_HALF_UP)
-        if items and total is not None and abs(item_sum + computed - total) > VAT_TOLERANCE:
-            warning = (f"Total invoice (Rp {total:,.0f}) berbeda dengan harga + PPN hitungan sistem "
-                       f"(Rp {item_sum + computed:,.0f}). Voucher membayar harga + PPN {_num(rate)}%; periksa tarif "
-                       f"PPN dan baris yang kena PPN.").replace(",", ".")
-    elif not items and total is not None and vat["mode"] != "none":
-        # Tanpa rincian (mode total saja): PPN = total - DPP
-        # Harga sudah termasuk PPN: PPN tercetak di invoice bila ada, selain itu total - DPP hitungan tarif
-        printed = printed_vat(data) if vat["mode"] == "included" else None
-        amount = computed = printed if printed is not None else total - total_dpp(total, vat)
-    elif vat["mode"] == "included":
-        computed = sum(((_dec(li.get("subtotal")) or Decimal(0)) - line_dpp(li, vat) for li in taxed), Decimal(0))
-        amount = computed
-    else:
-        computed = amount = Decimal(0)
-        if stated:
-            warning = "Ada baris PPN, tetapi PPN diatur \"Tidak ada PPN\". Periksa kembali pengaturan PPN."
-    return {"mode": vat["mode"], "rate": vat["rate"], "show": vat["show"], "amount": amount, "computed": computed,
-            "stated": stated, "warning": warning}
+    return Decimal(str(data["total"])) if data.get("total") not in (None, "") else None
 
 
 def amount(base: Decimal | None, rate: Decimal) -> Decimal:
@@ -314,7 +230,7 @@ def _num(value) -> str | None:
     return f"{d.normalize():f}" if d == d.to_integral() else f"{d:f}"
 
 
-def groups(data: dict, rates_by_code: dict[str, dict], vat: dict) -> list[dict]:
+def groups(data: dict, rates_by_code: dict[str, dict]) -> list[dict]:
     """Potongan PPh per jenis untuk mode per baris: baris yang dipilih PIC untuk satu jenis PPh digabung
     (DPP = jumlah DPP baris itu). Urutan mengikuti baris pertama tiap jenis."""
     result: dict[str, dict] = {}
@@ -325,73 +241,73 @@ def groups(data: dict, rates_by_code: dict[str, dict], vat: dict) -> list[dict]:
         g = result.setdefault(code, {"code": code, "name": rates_by_code[code]["name"],
                                      "rate": rates_by_code[code]["rate"], "lines": [], "base": Decimal(0)})
         g["lines"].append(i)
-        g["base"] += line_dpp(li, vat)
+        g["base"] += line_dpp(li)
     return [{**g, "base": _num(g["base"]), "amount": _num(amount(g["base"], Decimal(g["rate"])))}
             for g in result.values()]
 
 
 def build(rate: TaxRate | None, npwp: bool, base: Decimal | None, base_auto: bool, data: dict,
           source: str = "pic", mode: str = "invoice", table: dict[str, TaxRate] | None = None,
-          vat: dict | None = None, calc: bool = True, manual_amount: Decimal | None = None) -> dict:
+          calc: bool = True, manual_amount: Decimal | None = None, method: str = DEDUCT) -> dict:
     """Pilihan pajak satu invoice, lengkap dengan salinan tarif dan nilai potongan.
     `mode`: "invoice" (satu jenis PPh untuk seluruh invoice) atau "line" (PPh dipilih per baris).
-    `calc` False (hitung otomatis dimatikan PIC): DPP, PPN, dan potongan PPh diisi manual dan tidak dihitung ulang."""
-    vat = vat_settings({"vat": vat} if vat else data.get("tax"), data)
+    `calc` False (hitung otomatis dimatikan PIC): DPP dan PPh diisi manual dan tidak dihitung ulang.
+    `method`: "deduct" (jumlah bukti - PPh) atau "add" (jumlah bukti + PPh)."""
+    method = method if method in METHODS else DEDUCT
     if not calc and mode == "invoice":
         pct = Decimal(rate.rate_npwp if npwp else rate.rate_no_npwp)
         cut = Decimal(0) if rate.code == NONE else (manual_amount or Decimal(0))
         return {"mode": "invoice", "calc": False, "code": rate.code, "name": rate.name, "npwp": npwp, "rate": _num(pct),
-                "base": _num(base), "base_auto": False, "amount": _num(cut), "source": source, "vat": vat}
-    vat.pop("amount", None)  # hitung otomatis: PPN dihitung sistem
+                "base": _num(base), "base_auto": False, "amount": _num(cut), "source": source, "method": method}
     if mode == "line":
         used = {li.get("pph") for _, li in item_lines(data)} - {None, NONE}
         snapshot = {code: {"name": r.name, "rate": _num(Decimal(r.rate_npwp if npwp else r.rate_no_npwp))}
                     for code, r in (table or {}).items() if code in used}
         tax = {"mode": "line", "code": LINE, "name": "PPh per baris", "npwp": npwp, "rates": snapshot,
-               "source": source, "vat": vat}
+               "source": source, "method": method}
         return recompute(tax, data)
     if base_auto or base is None:
-        base = default_base(data, vat)
+        base = default_base(data)
     pct = Decimal(rate.rate_npwp if npwp else rate.rate_no_npwp)
     return {"mode": "invoice", "code": rate.code, "name": rate.name, "npwp": npwp, "rate": _num(pct),
             "base": _num(base), "base_auto": base_auto, "amount": _num(amount(base, pct)), "source": source,
-            "vat": vat}
+            "method": method}
 
 
 def recompute(tax: dict | None, data: dict) -> dict | None:
-    """Hitung ulang potongan setelah data invoice diedit (DPP otomatis mengikuti rincian baru)."""
+    """Hitung ulang potongan setelah data invoice diedit (DPP otomatis mengikuti rincian baru).
+    Pengaturan PPN dari data lama (`vat`) dibuang."""
     if not tax:
         return tax
-    vat = vat_settings(tax, data)
+    tax = {k: v for k, v in tax.items() if k != "vat"}
+    tax["method"] = method_of(tax)
     if tax.get("calc") is False:
-        return {**tax, "vat": vat}  # diisi manual PIC: tidak dihitung ulang
+        return tax  # diisi manual PIC: tidak dihitung ulang
     if tax.get("mode") == "line":
-        found = groups(data, tax.get("rates") or {}, vat)
+        found = groups(data, tax.get("rates") or {})
+        # Tahap 21: nominal PPh per jenis yang diubah PIC dari tabel voucher tetap dipakai
+        overrides = {code: v for code, v in (tax.get("overrides") or {}).items() if any(g["code"] == code for g in found)}
+        found = [{**g, "amount": _num(Decimal(str(overrides[g["code"]]))), "manual": True} if g["code"] in overrides
+                 else g for g in found]
         total = sum((Decimal(g["amount"]) for g in found), Decimal(0))
-        return {**tax, "vat": vat, "groups": found, "amount": _num(total)}
-    base = default_base(data, vat) if tax.get("base_auto") else (Decimal(tax["base"]) if tax.get("base") else None)
-    return {**tax, "vat": vat, "base": _num(base), "amount": _num(amount(base, Decimal(tax.get("rate") or 0)))}
+        return {**tax, "groups": found, "amount": _num(total), **({"overrides": overrides} if overrides else {})}
+    base = default_base(data) if tax.get("base_auto") else (Decimal(tax["base"]) if tax.get("base") else None)
+    return {**tax, "base": _num(base), "amount": _num(amount(base, Decimal(tax.get("rate") or 0)))}
 
 
 def label(tax: dict | None) -> str:
-    vat = (tax or {}).get("vat") or {}
-    vat_text = {"included": f"; harga termasuk PPN {vat.get('rate')}%",
-                "excluded": f"; harga belum termasuk PPN, ditambah PPN {vat.get('rate')}%", "none": "; tanpa PPN"}.get(vat.get("mode"), "")
-    if vat.get("show"):
-        vat_text += ", rincian PPN dicetak"
+    extra = "; ditambahkan ke jumlah bukti" if method_of(tax) == ADD else ""
     if tax and tax.get("mode") == "line":
         parts = [f"{g['name']} {Decimal(g['rate']).normalize():f}% ({len(g['lines'])} baris) = {g['amount']}"
                  for g in tax.get("groups") or []]
         npwp = "" if tax.get("npwp") else ", tanpa NPWP"
-        return f"PPh per baris{npwp}: {'; '.join(parts) or 'tanpa potongan'}{vat_text}"
-    if vat.get("amount") is not None and vat.get("mode") != "none":
-        vat_text += f" (PPN manual {vat['amount']})"
+        return f"PPh per baris{npwp}: {'; '.join(parts) or 'tanpa potongan'}{extra}"
     if tax and tax.get("calc") is False:
-        vat_text += "; dihitung manual"
+        extra += "; dihitung manual"
     if not tax or tax.get("code") == NONE:
-        return "Tanpa potongan" + vat_text
+        return "Tanpa potongan" + ("; dihitung manual" if tax and tax.get("calc") is False else "")
     npwp = "" if tax.get("npwp") else ", tanpa NPWP"
-    return f"{tax['name']} {Decimal(tax['rate']).normalize():f}%{npwp} = {tax['amount']}{vat_text}"
+    return f"{tax['name']} {Decimal(tax['rate']).normalize():f}%{npwp} = {tax['amount']}{extra}"
 
 
 # --- Saran PPh per baris (mode per baris) ---
@@ -441,13 +357,11 @@ def apply_service_fee(data: dict, out: list[dict | None], entity: bool) -> list[
 
 
 def suggest_lines_by_rules(data: dict, reimburse: bool) -> list[dict | None]:
-    """Saran jenis PPh tiap baris dari aturan kata kunci (tanpa AI). Baris PPN: None."""
+    """Saran jenis PPh tiap baris dari aturan kata kunci (tanpa AI)."""
     vendor_foreign = RULES[0][1].search(data.get("vendor_name") or "")
     out: list[dict | None] = []
     for li in data.get("line_items") or []:
-        if line_is_vat(li):
-            out.append(None)
-        elif reimburse:
+        if reimburse:
             out.append({"code": NONE, "reason": "Reimburse karyawan umumnya tidak dipotong PPh", "source": "aturan"})
         elif vendor_foreign:
             out.append({"code": RULES[0][0], "reason": RULES[0][2], "source": "aturan"})
@@ -483,7 +397,7 @@ def suggest_lines_ai(bedrock, data: dict, valid: set[str]) -> list[dict | None]:
     """Saran PPh per baris dari AI. Baris yang tidak dijawab AI dengan kode sah memakai aturan kata kunci.
     Melempar BedrockError bila layanan AI tidak tersedia (layar menampilkan pesan dan tetap memakai aturan)."""
     rules = suggest_lines_by_rules(data, False)
-    numbered = [(n, li) for n, li in enumerate(data.get("line_items") or [], start=1) if not line_is_vat(li)]
+    numbered = list(enumerate(data.get("line_items") or [], start=1))
     if not numbered:
         return rules
     listing = f"Vendor: {data.get('vendor_name') or '-'}\n" + "\n".join(
@@ -517,28 +431,20 @@ class TaxLine:
     base: Decimal
     amount: Decimal
     detail: str | None = None  # mode per baris: baris yang dipotong
-
-
-@dataclass
-class VatLine:
-    invoice_no: str | None
-    mode: str
-    rate: Decimal
-    amount: Decimal
-    show: bool
-    warning: str | None
+    method: str = DEDUCT  # "add": PPh ditambahkan ke jumlah bukti (ditanggung perusahaan)
 
 
 @dataclass
 class Summary:
     gross: Decimal | None
-    tax_total: Decimal = Decimal(0)
+    tax_total: Decimal = Decimal(0)  # PPh yang dikurangi dari jumlah bukti
+    added_total: Decimal = Decimal(0)  # PPh yang ditambahkan ke jumlah bukti
     lines: list[TaxLine] = field(default_factory=list)
-    vat: list[VatLine] = field(default_factory=list)
+    extra_total: Decimal = Decimal(0)  # baris tambahan PIC di tabel voucher (Tahap 21), plus atau minus
 
     @property
     def net(self) -> Decimal | None:
-        return None if self.gross is None else self.gross - self.tax_total
+        return None if self.gross is None else self.gross - self.tax_total + self.added_total + self.extra_total
 
 
 def line_names(data: dict, indexes: list[int]) -> str:
@@ -551,7 +457,7 @@ def line_names(data: dict, indexes: list[int]) -> str:
 
 
 def file_tax_total(data: dict) -> Decimal:
-    """Total potongan PPh satu invoice (0 bila pajak belum dipilih atau tanpa potongan)."""
+    """Total PPh satu invoice (0 bila pajak belum dipilih atau tanpa potongan), tanpa memandang cara hitungnya."""
     tax = (data or {}).get("tax") or {}
     if tax.get("mode") == "line":
         return sum((Decimal(str(g.get("amount") or 0)) for g in tax.get("groups") or []), Decimal(0))
@@ -560,38 +466,41 @@ def file_tax_total(data: dict) -> Decimal:
     return Decimal(str(tax.get("amount") or 0))
 
 
+def file_payable(data: dict) -> Decimal | None:
+    """Yang dibayarkan untuk satu bukti: total bukti dikurangi PPh, atau ditambah PPh bila cara hitungnya "add"."""
+    total = _dec((data or {}).get("total"))
+    if total is None:
+        return None
+    cut = file_tax_total(data)
+    return total + cut if method_of((data or {}).get("tax")) == ADD else total - cut
+
+
 def summary(doc) -> Summary:
-    """Total tagihan, PPN, potongan pajak per invoice (per jenis PPh bila per baris), dan nilai bersih."""
+    """Total tagihan, PPh per invoice (per jenis PPh bila per baris) dengan cara hitungnya, dan total dibayarkan."""
+    from app.services.voucher_service import extra_total  # hindari import melingkar
+
     gross = doc.extraction.total if doc.extraction else None
-    result = Summary(gross)
+    result = Summary(gross, extra_total=extra_total(getattr(doc, "voucher_rows", None)))
     for f in getattr(doc, "files", None) or []:
         data = f.data or {}
         tax = data.get("tax")
-        vat = vat_breakdown(data, vat_settings(tax, data))
-        if vat["mode"] == "excluded" and result.gross is not None:
-            # PPN ditambahkan: yang dibayar = harga (rincian, atau total bila tanpa rincian) + PPN, bukan total invoice
-            items = item_lines(data)
-            price = (sum((_dec(li.get("subtotal")) or Decimal(0) for _, li in items), Decimal(0)) if items
-                     else _dec(data.get("total")) or Decimal(0))
-            result.gross += price + vat["amount"] - (_dec(data.get("total")) or Decimal(0))
-        if vat["mode"] != "none" or vat["warning"]:
-            result.vat.append(VatLine(data.get("invoice_no"), vat["mode"], Decimal(vat["rate"]), vat["amount"],
-                                      vat["show"], vat["warning"]))
         if not tax:
             continue
+        method = method_of(tax)
+        found: list[TaxLine] = []
         if tax.get("mode") == "line":
             for g in tax.get("groups") or []:
                 if Decimal(g["amount"]) == 0:
                     continue
-                line = TaxLine(data.get("invoice_no"), g["name"], Decimal(g["rate"]), bool(tax.get("npwp")),
-                               Decimal(g["base"]), Decimal(g["amount"]), line_names(data, g["lines"]))
-                result.lines.append(line)
+                found.append(TaxLine(data.get("invoice_no"), g["name"], Decimal(g["rate"]), bool(tax.get("npwp")),
+                                     Decimal(g["base"]), Decimal(g["amount"]), line_names(data, g["lines"]), method))
+        elif tax.get("code") != NONE and tax.get("amount") and Decimal(tax["amount"]) != 0:
+            found.append(TaxLine(data.get("invoice_no"), tax["name"], Decimal(tax["rate"]), bool(tax.get("npwp")),
+                                 Decimal(tax.get("base") or 0), Decimal(tax["amount"]), None, method))
+        for line in found:
+            result.lines.append(line)
+            if method == ADD:
+                result.added_total += line.amount
+            else:
                 result.tax_total += line.amount
-            continue
-        if tax.get("code") == NONE or not tax.get("amount") or Decimal(tax["amount"]) == 0:
-            continue
-        line = TaxLine(data.get("invoice_no"), tax["name"], Decimal(tax["rate"]), bool(tax.get("npwp")),
-                       Decimal(tax.get("base") or 0), Decimal(tax["amount"]))
-        result.lines.append(line)
-        result.tax_total += line.amount
     return result

@@ -63,7 +63,7 @@ def test_simulation_voucher_is_marked_and_has_attachments(extractor):
     assert r.status_code == 200 and r.headers["content-type"] == "application/pdf"
     text = re.sub(r"\s+", " ", " ".join(p.extract_text() for p in PdfReader(io.BytesIO(r.content)).pages))
     assert "SIMULASI" in text and "VCH/" not in text
-    assert "Lampiran 2: inv2.pdf" in text and "Rp 1.000.000" in text
+    assert "Bukti 2: inv2.pdf" in text and "Rp 1.000.000" in text
     assert detail(doc["id"])["voucher"] is None  # simulasi tidak menerbitkan voucher
 
 

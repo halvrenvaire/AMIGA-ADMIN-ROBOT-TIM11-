@@ -42,7 +42,7 @@ def test_reimburse_accepts_many_receipts_from_different_vendors(extractor):
     reader = voucher_pdf(doc["id"])
     text = pages_text(reader)
     # 6 bukti, 4 per halaman → 2 lembar lampiran setelah halaman voucher
-    assert text.count("LAMPIRAN BUKTI") == 2 and "Lampiran 6: inv6.pdf" in text
+    assert text.count("LAMPIRAN BUKTI") == 2 and "Bukti 6: inv6.pdf" in text
     assert len(reader.pages) == 3
 
 
@@ -76,4 +76,4 @@ def test_vendor_voucher_attaches_each_invoice_on_its_own_page(extractor):
     text = pages_text(reader)
     # 1 + 2 halaman bukti, masing-masing satu lembar
     assert text.count("LAMPIRAN BUKTI") == 3
-    assert "Lampiran 1: inv1.pdf" in text and "Lampiran 2: inv2.pdf (hal. 2/2)" in text
+    assert "Bukti 1: inv1.pdf" in text and "Bukti 2: inv2.pdf (hal. 2/2)" in text

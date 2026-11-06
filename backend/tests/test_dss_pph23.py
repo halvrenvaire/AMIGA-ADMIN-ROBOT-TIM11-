@@ -1,5 +1,8 @@
 """Dasar potongan PPh 23 untuk invoice jasa yang memisahkan imbalan jasa dari penggantian biaya (berkas DSS).
 
+Tahap 20: PPN tidak dibaca lagi, sehingga imbalan jasa yang terbaca tidak bisa dipastikan (dulu dicocokkan dengan PPN
+tercetak). Angkanya hanya menjadi petunjuk untuk PIC; pajak tidak dipasang otomatis dengan DPP itu.
+
 Contoh owner (voucher 1702): PPh 23 2% dipotong dari "Management Fee & Development" (bagian yang dikenai PPN), bukan
 dari total invoice; Basic Fee, BPJS, dan Overtime driver adalah penggantian biaya. Angka baris di test ini disalin dari
 pembacaan Nova Lite yang sebenarnya pada berkas samples/dss_sintetis/invoice_dss_sintetis.pdf, termasuk salah bacanya.
@@ -31,39 +34,10 @@ CLEAN = rows((BASIC, "6,375,633.00"), (OVERTIME, "0.00"), (FEE, "2,304,696.00"),
              (TOTAL, "8,933,846.00"))
 
 
-def test_fee_from_clean_summary_matches_vat():
+def test_fee_from_summary_is_only_a_hint_since_tahap_20():
+    # Tanpa pencocokan PPN, imbalan jasa dari label tidak bisa dipastikan: hanya petunjuk untuk PIC
     r = fee_from_amounts(CLEAN)
-    assert (r.split, r.fee, r.vat, r.unverified) == (True, Decimal("2304696"), Decimal("253517"), None)
-
-
-def test_fee_found_when_ai_shifts_amounts_one_row():
-    # Halaman 5: angka bergeser satu baris dan Management Fee hilang; imbalan didapat dari DPP nilai lain x 12/11
-    shifted = rows((BASIC, "6,375,633.00"), (OVERTIME, "0.00"), (FEE, "0.00"), (AMOUNT, "8,680,696.00"),
-                   (NOT_VAT, "8,680,329.00"), (VAT_SUB, "6,567,691.00"), (VAT, "2,112,638.00"),
-                   (STAMP, "253,517.00"), (TOTAL, "8,933,846.00"))
-    r = fee_from_amounts(shifted)
-    assert r.fee == Decimal("2304696") and r.vat == Decimal("253517")
-
-
-def test_fee_found_when_ai_drops_a_row():
-    # Halaman 26: baris "Sub total terkena PPN" terlewat sehingga PPN tertulis di baris materai
-    dropped = rows((BASIC, "0.00"), (OVERTIME, "2,625,493.00"), (FEE, "393,824.00"), (AMOUNT, "3,019,317.00"),
-                   (NOT_VAT, "2,658,312.00"), (VAT, "361,005.00"), (STAMP, "43,321.00"), (TOTAL, "3,062,638.00"))
-    assert fee_from_amounts(dropped).fee == Decimal("393824")
-
-
-def test_fee_confirmed_by_vat_subtotal_when_vat_is_misread():
-    # Halaman 13: PPN terbaca 908.685 (seharusnya 108.685), tetapi "Sub total terkena PPN" 905.710 = 988.047 x 11/12
-    misread = rows((BASIC, "0.00"), (OVERTIME, "6,586,980.00"), (FEE, "988,047.00"), (AMOUNT, "7,575,027.00"),
-                   (NOT_VAT, "6,669,317.00"), (VAT_SUB, "905,710.00"), (VAT, "908,685.00"), (TOTAL, "7,683,712.00"))
-    assert fee_from_amounts(misread).fee == Decimal("988047")
-
-
-def test_fee_not_used_when_nothing_matches():
-    wrong = rows((BASIC, "0.00"), (OVERTIME, "6,586,980.00"), (FEE, "988,047.00"), (VAT_SUB, "6,659,710.00"),
-                 (VAT, "908,685.00"), (TOTAL, "7,683,712.00"))
-    r = fee_from_amounts(wrong)
-    assert (r.split, r.fee, r.unverified) == (True, None, Decimal("988047"))
+    assert (r.split, r.fee, r.unverified) == (True, None, Decimal("2304696"))
 
 
 def test_invoice_without_reimbursed_costs_is_not_a_fee_split():
@@ -83,7 +57,7 @@ def test_label_copied_instead_of_amount_is_rejected():
                           '"invoice_no": "005-PI-2604-00325", "total": "7,683,712.00", '
                           '"service_fee": "Management Fee & Development Driver Service DD00003 / DRIVER C", '
                           '"vat_amount": "VAT / PPN"}')
-    assert part.service_fee is None and part.vat_printed is None
+    assert part.service_fee is None and part.service_fee_unverified is None
 
 
 # Enam invoice berkas DSS: (nomor, halaman depan, total, imbalan jasa, PPN)
@@ -121,7 +95,7 @@ def dss_fronts() -> dict[int, PageInfo]:
     return fronts
 
 
-def test_dss_file_pages_and_pph23_base_follow_the_owner_voucher(tx):
+def test_dss_file_pages_follow_the_owner_voucher_and_fee_is_left_for_pic(tx):
     fake = use(DssExtractor(dss_fronts()))
     r = upload(numbered_pdf(32), auto_tax="true")  # layar unggah mengirim pajak otomatis aktif
     assert r.status_code == 201
@@ -131,37 +105,15 @@ def test_dss_file_pages_and_pph23_base_follow_the_owner_voucher(tx):
     assert [f["page_from"] for f in files] == [1, 5, 9, 13, 20, 26]
     assert [f["page_to"] for f in files] == [4, 8, 12, 19, 25, 32]
     assert 27 not in fake.checked or 26 in fake.checked  # hanya potongan yang memuat invoice yang diperiksa
-    for f, (no, _, _, fee, vat) in zip(files, DSS):
+    for f, (no, _, _, fee, _) in zip(files, DSS):
         data = f["data"]
-        assert data["invoice_no"] == no
-        assert Decimal(data["service_fee"]) == Decimal(fee) and Decimal(data["vat_printed"]) == Decimal(vat)
-        tax = data["tax"]  # pajak otomatis: PPh 23 2% dari imbalan jasa
-        assert tax["code"] == "PPH23" and Decimal(tax["base"]) == Decimal(fee)
-        assert Decimal(tax["amount"]) == (Decimal(fee) * 2 / 100).quantize(Decimal(1))
-        # Saran PPN otomatis: PPN tercetak berarti total sudah termasuk PPN; nilainya angka tercetak, bukan 11% x total
-        assert tax["vat"]["mode"] == "included"
-        assert data["tax_suggestion"]["vat"]["amount"] == vat and "tercetak" in data["tax_suggestion"]["vat"]["reason"]
+        assert data["invoice_no"] == no and "vat_printed" not in data
+        # Tahap 20: imbalan jasa tidak bisa dipastikan tanpa PPN, jadi pajak tidak dipasang otomatis
+        assert data.get("service_fee") is None and Decimal(data["service_fee_unverified"]) == Decimal(fee)
+        assert data.get("tax") is None
     summary = doc["tax_summary"]
-    assert [Decimal(v["amount"]) for v in summary["vat"]] == [Decimal(v) for *_, v in DSS]
-    text = " ".join(PdfReader(io.BytesIO(api(PIC).get(f"/documents/{doc['id']}/voucher-preview",
-                                                       params={"attachments": False}).content)).pages[0]
-                    .extract_text().split())
-    assert "Potongan PPh 23 (Rp 2.304.696 x 2%) 005-PI-2604-00322 (Rp 46.094)" in text
-    assert "(termasuk PPN) Rp 8.933.846" in text
-    # Voucher 1702 owner: total invoice 41.896.238, potongan PPh 23 177.102, dibayar 41.719.136
-    assert Decimal(summary["gross"]) == Decimal("41896238")
-    assert Decimal(summary["tax_total"]) == Decimal("177102")
-    assert Decimal(summary["net"]) == Decimal("41719136")
-
-
-def test_fee_left_for_pic_when_front_page_numbers_do_not_match(tx):
-    fronts = dss_fronts()
-    fronts[13].amounts = rows((OVERTIME, "6,586,980.00"), (FEE, "988,047.00"), (VAT, "908,685.00"))
-    fake = use(DssExtractor(fronts))
-    doc = detail(upload(numbered_pdf(32)).json()["id"])
-    data = doc["files"][3]["data"]
-    assert data.get("service_fee") is None and Decimal(data["service_fee_unverified"]) == Decimal("988047")
-    assert fake.checked.count(13) == 2  # dibaca ulang sekali
+    assert "vat" not in summary and Decimal(summary["gross"]) == Decimal("41896238")
+    assert fake.checked.count(13) == 1  # tidak ada pembacaan ulang untuk mencocokkan PPN
 
 
 def test_service_fee_is_never_guessed_from_total_or_vat_ratio():
@@ -190,14 +142,13 @@ def test_invoice_missed_by_scan_is_added_from_page_check(tx):
     assert [f["data"]["invoice_no"] for f in files] == [no for no, *_ in DSS]
     assert fake.calls == 1  # hanya bukti yang terlewat yang dibaca ulang
     added = files[1]["data"]
-    assert Decimal(added["service_fee"]) == Decimal("2304696") and added["vendor_name"] == "PT Demo Solusi Sejati"
-    assert Decimal(added["tax"]["base"]) == Decimal("2304696")
-    assert Decimal(doc["tax_summary"]["net"]) == Decimal("41719136")
+    assert Decimal(added["service_fee_unverified"]) == Decimal("2304696")
+    assert added["vendor_name"] == "PT Demo Solusi Sejati" and added.get("tax") is None
 
 
 def test_scanned_detail_page_is_dropped_and_unsure_fee_is_not_auto_taxed(tx):
     # Pembacaan nyata 26 Okt 2026: lampiran rincian di halaman 6 terdaftar sebagai invoice "005-DO2311-000001";
-    # imbalan jasa invoice 00325 tidak cocok dengan PPN
+    # imbalan jasa tidak bisa dipastikan (Tahap 20: tanpa PPN)
     fronts = dss_fronts()
     fronts[13].amounts = rows((OVERTIME, "6,586,980.00"), (FEE, "988,047.00"), (VAT, "908,685.00"))
     fake = DssExtractor(fronts)
@@ -210,8 +161,10 @@ def test_scanned_detail_page_is_dropped_and_unsure_fee_is_not_auto_taxed(tx):
     unsure = files[3]["data"]
     # Pajak tidak dipasang otomatis dengan DPP seluruh tagihan; PIC mengisi DPP (peringatan di panel pajak)
     assert unsure.get("tax") is None and Decimal(unsure["service_fee_unverified"]) == Decimal("988047")
+    # Tahap 21 (Q21.6): tombol Terapkan saran sistem memasang PPh 23 dari imbalan jasa itu, ditandai untuk dicek
     r = api(PIC).post(f"/documents/{doc['id']}/tax/apply-all")
-    assert r.json()["files"][3]["data"].get("tax") is None
+    tax = r.json()["files"][3]["data"]["tax"]
+    assert (tax["code"], Decimal(tax["base"]), tax["base_check"]) == ("PPH23", Decimal("988047"), True)
 
 
 def test_misread_number_is_matched_only_when_close():
@@ -220,19 +173,6 @@ def test_misread_number_is_matched_only_when_close():
     assert _same_invoice(inv("005-PI-2604-0O324", "1"), front)  # salah baca satu karakter
     assert _same_invoice(inv(None, "8933846"), front)  # nomor tidak terbaca, total sama
     assert not _same_invoice(inv("005-DO2311-000001", "6375633"), front)  # lampiran rincian
-
-
-def test_fee_confirmed_by_total_minus_amount_when_vat_and_subtotal_are_misread():
-    # Halaman 13, pembacaan nyata 26 Okt 2026: PPN 908.685 dan "Sub total terkena PPN" 7.575.027 salah terbaca, tetapi
-    # Total Invoice - Total Amount = 7.683.712 - 7.575.027 = 108.685 = 988.047 x 11%
-    misread = rows((BASIC, "0.00"), (OVERTIME, "6,586,980.00"), (FEE, "988,047.00"), (AMOUNT, "7,575,027.00"),
-                   (NOT_VAT, "6,669,317.00"), (VAT_SUB, "7,575,027.00"), (VAT, "908,685.00"), (STAMP, "0.00"),
-                   (TOTAL, "7,683,712.00"))
-    r = fee_from_amounts(misread)
-    assert r.fee == Decimal("988047") and r.vat == Decimal("108685")
-    # Baris "Sub total (NOT subjected to VAT)" bukan baris PPN
-    assert fee_from_amounts(rows((BASIC, "1"), (FEE, "100"), (NOT_VAT, "5"), (VAT, "11"))).vat == Decimal("11")
-
 
 
 def test_invoice_missed_in_chunk_without_any_scanned_invoice_is_added(tx):
@@ -244,5 +184,4 @@ def test_invoice_missed_in_chunk_without_any_scanned_invoice_is_added(tx):
     use(fake)
     doc = detail(upload(numbered_pdf(32), auto_tax="true").json()["id"])
     assert [f["page_from"] for f in doc["files"]] == [1, 5, 9, 13, 20, 26]
-    assert 13 in fake.checked and Decimal(doc["files"][3]["data"]["tax"]["base"]) == Decimal("988047")
-    assert Decimal(doc["tax_summary"]["net"]) == Decimal("41719136")
+    assert 13 in fake.checked and Decimal(doc["files"][3]["data"]["service_fee_unverified"]) == Decimal("988047")

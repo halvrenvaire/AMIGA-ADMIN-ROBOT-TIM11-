@@ -151,8 +151,15 @@ def render_voucher(doc: Document, voucher_no: str, approver: User, approved_at: 
         header = table.row()
         for title in ("No", "Uraian", "Jumlah"):
             header.cell(title, align="CENTER")
-        for no, (text, amount, is_cut) in enumerate(rows, start=1):
+        no = 0
+        for text, amount, is_cut in rows:
             row = table.row()
+            if amount is None:  # baris keterangan dari PIC: tanpa nomor dan jumlah
+                row.cell("")
+                row.cell(_t(text), style=FontFace(emphasis="ITALICS"))
+                row.cell("")
+                continue
+            no += 1
             row.cell(str(no))
             row.cell(_t(text))
             row.cell(f"({_money(amount)})" if is_cut else _money(amount))
@@ -206,92 +213,206 @@ def _qty(value: Decimal) -> str:
 
 
 def _cut_text(tax: dict, name: str, rate, base, what: str) -> str:
-    """Format contoh owner (voucher DSS 1702): "Potongan PPh 23 (Rp 2.304.696 x 2%) <yang dipotong>"."""
+    """Format contoh owner (voucher DSS 1702): "Potongan PPh 23 (Rp 2.304.696 x 2%) <yang dipotong>".
+    Cara hitung "ditambahkan" (Tahap 20): "PPh 23 ditanggung perusahaan (Rp ... x 2%) <yang dikenai>"."""
     npwp = " tanpa NPWP" if not tax.get("npwp") else ""
-    return f"Potongan {name} ({_money(_dec(base))} x {_qty(Decimal(str(rate)))}%{npwp}) {what}"
+    head = f"{name} ditanggung perusahaan" if tax_service.method_of(tax) == tax_service.ADD else f"Potongan {name}"
+    return f"{head} ({_money(_dec(base))} x {_qty(Decimal(str(rate)))}%{npwp}) {what}"
 
 
-def voucher_rows(doc) -> tuple[list[tuple[str, Decimal, bool]], Decimal]:
-    """Baris tabel voucher (feedback owner 20 Okt 2026). Per invoice:
-    - Bawaan: PPN dilebur ke nilai barang yang kena PPN (dibagi proporsional; sisa pembulatan ke barang terakhir).
-      Bila PIC mencentang "Tampilkan rincian PPN", barang dicetak senilai DPP dan PPN menjadi satu baris sendiri.
-    - Potongan PPh: satu jenis untuk seluruh invoice → satu baris di bawah barangnya; PPh per baris → satu baris
-      per jenis PPh, tepat di bawah barang terakhir yang dipotong jenis itu.
-    Jumlah semua baris = total dibayarkan. Hasil: [(uraian, jumlah, potongan?)], total dibayarkan."""
-    from app.services.document_processing import file_data  # hindari import melingkar
+def default_rows(doc) -> list[dict]:
+    """Baris bawaan tabel voucher (feedback owner 20 Okt 2026; PPN dihapus Tahap 20). Per bukti:
+    - satu baris per rincian barang/jasa (atau satu baris uraian transaksi bila tanpa rincian / mode total saja);
+    - PPh satu jenis untuk seluruh bukti → satu baris di bawah barangnya; PPh per baris → satu baris per jenis PPh,
+      tepat di bawah barang terakhir yang dikenai jenis itu. PPh dikurangi dicetak "(x)", PPh ditambahkan tanpa kurung.
+    Tiap baris punya kunci tetap (`f<bukti>:l<baris>`, `f<bukti>:t`, `f<bukti>:pph`, `f<bukti>:pph:<kode>`) untuk
+    pengaturan tabel oleh PIC (Tahap 20). Jumlah semua baris = total dibayarkan."""
+    from app.services.document_processing import default_description, file_data  # hindari import melingkar
 
     files = getattr(doc, "files", None) or []
     if files:
-        groups = [file_data(doc, f) for f in files]
+        groups = [(getattr(f, "position", None) or n, file_data(doc, f)) for n, f in enumerate(files, start=1)]
     else:  # dokumen lama tanpa data per invoice
         ex = doc.extraction
-        groups = [{"invoice_no": ex.invoice_no, "total": ex.total,
-                   "line_items": [{"description": li.description, "qty": li.qty, "unit_price": li.unit_price,
-                                   "subtotal": li.subtotal} for li in ex.line_items]}]
+        groups = [(1, {"invoice_no": ex.invoice_no, "total": ex.total,
+                       "line_items": [{"description": li.description, "qty": li.qty, "unit_price": li.unit_price,
+                                       "subtotal": li.subtotal} for li in ex.line_items]})]
     multi = len(groups) > 1
-    rows: list[tuple[str, Decimal, bool]] = []
-    for data in groups:
+    rows: list[dict] = []
+    for pos, data in groups:
         tax = data.get("tax") or {}
-        vat = tax_service.vat_settings(tax, data)
-        indexed = tax_service.item_lines(data)
-        items = [li for _, li in indexed]
-        subtotals = [_dec(li.get("subtotal")) or Decimal(0) for li in items]
+        items = tax_service.item_lines(data)
         total = _dec(data.get("total"))
-        vat_amount = tax_service.vat_breakdown(data, vat)["amount"]
-        if vat["mode"] == "none" and len(items) < len(data.get("line_items") or []) and total is not None:
-            # Baris PPN padahal diatur "tidak ada PPN": tetap dilebur supaya voucher membayar total invoice
-            vat_amount = total - sum(subtotals, Decimal(0))
-        # Nilai tiap barang tanpa PPN (DPP) dan bagian PPN-nya
-        if vat["mode"] == "included":
-            dpps = [tax_service.line_dpp(li, vat) for li in items]
-            shares = [sub - dpp for sub, dpp in zip(subtotals, dpps)]
-        else:
-            dpps = subtotals
-            shares = [Decimal(0)] * len(items)
-            taxed = [i for i, li in enumerate(items) if li.get("vat") is not False] or list(range(len(items)))
-            taxed_sum = sum((subtotals[i] for i in taxed), Decimal(0))
-            if vat_amount and taxed_sum:
-                for i in taxed[:-1]:
-                    shares[i] = (vat_amount * subtotals[i] / taxed_sum).quantize(Decimal("0.01"))
-                shares[taxed[-1]] = vat_amount - sum(shares, Decimal(0))
         tag = f"[{data.get('invoice_no')}] " if multi and data.get("invoice_no") else ""
-        # PPh per baris: potongan dicetak setelah barang terakhir yang dipotong jenis itu
+        source, tax_source = f"Bukti {pos}", f"Pajak bukti {pos}"
+        cut = tax_service.method_of(tax) != tax_service.ADD
+
+        def tax_row(key: str, name: str, rate, base, what: str, value: Decimal) -> dict:
+            return {"key": key, "text": _cut_text(tax, name, rate, base, what), "amount": value, "cut": cut,
+                    "source": tax_source, "tax": True}
+
+        # PPh per baris: dicetak setelah barang terakhir yang dikenai jenis itu
         cuts_after: dict[int, list[dict]] = {}
         if tax.get("mode") == "line":
             for g in tax.get("groups") or []:
                 if g.get("lines") and _dec(g.get("amount")):
                     cuts_after.setdefault(max(g["lines"]), []).append(g)
-        for (index, li), dpp, share in zip(indexed, dpps, shares):
+        for index, li in items:
             qty, unit = _dec(li.get("qty")), _dec(li.get("unit_price"))
-            detail = [f"{_qty(qty)} x {_money(unit)}"] if qty is not None and unit is not None else []
-            if share and not vat["show"]:
-                detail.append("termasuk PPN")
-            text = f"{tag}{li.get('description') or '-'}" + (f" ({', '.join(detail)})" if detail else "")
-            rows.append((text, dpp + (Decimal(0) if vat["show"] else share), False))
+            detail = f" ({_qty(qty)} x {_money(unit)})" if qty is not None and unit is not None else ""
+            rows.append({"key": f"f{pos}:l{index}", "text": f"{tag}{li.get('description') or '-'}{detail}",
+                         "amount": _dec(li.get("subtotal")) or Decimal(0), "cut": False, "source": source})
             for g in cuts_after.get(index, []):
-                what = tax_service.line_names(data, g["lines"])
-                rows.append((_cut_text(tax, g["name"], g["rate"], g["base"], what), _dec(g["amount"]), True))
+                rows.append(tax_row(f"f{pos}:pph:{g['code']}", g["name"], g["rate"], g["base"],
+                                    tax_service.line_names(data, g["lines"]), _dec(g["amount"])))
         if not items and total is not None:
             # Invoice tanpa rincian / mode total saja: satu baris per invoice berisi uraian transaksinya
-            from app.services.document_processing import default_description  # hindari import melingkar
+            # (uraian sudah menyebut nomor invoice, jadi tanpa awalan [nomor])
             text = (data.get("description") or "").strip() or default_description(data) or "Invoice"
-            # Uraian sudah menyebut nomor invoice, jadi tanpa awalan [nomor]
-            # Harga belum termasuk PPN: PPN ditambahkan ke total; selain itu total invoice sudah berisi PPN
-            price = total if vat["mode"] == "excluded" else total - vat_amount
-            if vat["show"] and vat_amount:
-                rows.append((text, price, False))
-                rows.append((f"{tag}PPN {_qty(Decimal(vat['rate']))}%", vat_amount, False))
-            else:
-                rows.append((text + (" (termasuk PPN)" if vat_amount else ""), price + vat_amount, False))
-        if vat["show"] and items:
-            vat_total = sum(shares, Decimal(0))
-            if vat_total:
-                rows.append((f"{tag}PPN {_qty(Decimal(vat['rate']))}%", vat_total, False))
+            rows.append({"key": f"f{pos}:t", "text": text, "amount": total, "cut": False, "source": source})
         if tax.get("mode") != "line" and tax and tax.get("code") != tax_service.NONE and _dec(tax.get("amount")):
-            what = items[0].get("description") if len(items) == 1 else (data.get("invoice_no") or "invoice ini")
-            rows.append((_cut_text(tax, tax["name"], tax["rate"], tax.get("base"), what), _dec(tax["amount"]), True))
-    paid = sum((-a if cut else a for _, a, cut in rows), Decimal(0))
-    return rows, paid
+            what = items[0][1].get("description") if len(items) == 1 else (data.get("invoice_no") or "invoice ini")
+            rows.append(tax_row(f"f{pos}:pph", tax["name"], tax["rate"], tax.get("base"), what or "-",
+                                _dec(tax["amount"])))
+    return rows
+
+
+TEXT_MAX = 300
+
+
+def _amount_in(value, what: str) -> Decimal:
+    try:
+        amount = Decimal(str(value).strip().replace(" ", ""))
+    except (ArithmeticError, ValueError):
+        raise ValueError(f"Jumlah {what} harus berupa angka") from None
+    if not amount.is_finite() or abs(amount) >= Decimal("1e15"):
+        raise ValueError(f"Jumlah {what} tidak valid")
+    return amount.quantize(Decimal("0.01")).normalize() if amount != amount.to_integral() else amount.to_integral()
+
+
+def validate_layout(defaults: list[dict], layout: list) -> tuple[list[dict], dict[str, Decimal]]:
+    """Periksa pengaturan tabel voucher dari PIC. Entri:
+    - {"keys": [...], "text": str|None, "amount": angka|None}: satu kunci = baris, beberapa kunci = baris gabungan.
+      `amount` (Tahap 21) hanya untuk satu kunci: jumlah baru baris bukti atau nominal PPh. Jumlah itu TIDAK disimpan di
+      susunan tabel, tetapi dikembalikan terpisah untuk ditulis ke data bukti/pajaknya (satu sumber angka).
+    - {"note": str}: baris keterangan tanpa jumlah.
+    - {"extra": str, "amount": angka}: baris tambahan PIC (Tahap 21, mis. Biaya Admin); boleh plus atau minus.
+    Mengembalikan (susunan yang disimpan, {kunci: jumlah baru}). Melempar ValueError dengan pesan untuk PIC."""
+    by_key = {r["key"]: r for r in defaults}
+    seen: set[str] = set()
+    out: list[dict] = []
+    amounts: dict[str, Decimal] = {}
+    if not isinstance(layout, list):
+        raise ValueError("Format tabel voucher tidak dikenali")
+    for entry in layout:
+        if not isinstance(entry, dict):
+            raise ValueError("Format tabel voucher tidak dikenali")
+        if "note" in entry:
+            note = str(entry.get("note") or "").strip()
+            if not note:
+                raise ValueError("Baris keterangan tidak boleh kosong")
+            out.append({"note": note[:TEXT_MAX]})
+            continue
+        if "extra" in entry:
+            text = str(entry.get("extra") or "").strip()
+            if not text:
+                raise ValueError("Isi uraian baris tambahan")
+            if entry.get("amount") in (None, ""):
+                raise ValueError(f"Isi jumlah baris tambahan \"{text[:40]}\"")
+            amount = _amount_in(entry["amount"], f"baris \"{text[:40]}\"")
+            if amount == 0:
+                raise ValueError(f"Jumlah baris tambahan \"{text[:40]}\" tidak boleh nol")
+            out.append({"extra": text[:TEXT_MAX], "amount": str(amount)})
+            continue
+        keys = [str(k) for k in entry.get("keys") or []]
+        if not keys:
+            raise ValueError("Baris tabel voucher harus menyebut barisnya")
+        for k in keys:
+            if k not in by_key:
+                raise ValueError("Baris voucher sudah berubah. Muat ulang halaman lalu atur ulang tabelnya.")
+            if k in seen:
+                raise ValueError("Satu baris hanya boleh muncul sekali di tabel voucher")
+            seen.add(k)
+        if len({by_key[k]["cut"] for k in keys}) > 1:
+            raise ValueError("Potongan PPh tidak bisa digabung dengan baris yang dibayarkan")
+        text = entry.get("text")
+        text = str(text).strip()[:TEXT_MAX] if text not in (None, "") else None
+        if len(keys) > 1 and not text:
+            raise ValueError("Isi uraian untuk baris gabungan")
+        if entry.get("amount") not in (None, ""):
+            if len(keys) > 1:
+                raise ValueError("Jumlah baris gabungan tidak bisa diubah. Pisahkan barisnya dulu.")
+            amount = _amount_in(entry["amount"], "baris")
+            if amount < 0:
+                raise ValueError("Jumlah baris bukti dan nominal PPh tidak boleh minus. Pakai baris tambahan.")
+            if amount != Decimal(str(by_key[keys[0]]["amount"])):
+                amounts[keys[0]] = amount
+        out.append({"keys": keys, "text": text})
+    return out, amounts
+
+
+def extra_total(layout: list | None) -> Decimal:
+    """Jumlah baris tambahan PIC (Tahap 21); ikut menambah/mengurangi total dibayarkan."""
+    total = Decimal(0)
+    for entry in layout or []:
+        if isinstance(entry, dict) and entry.get("extra") and entry.get("amount") not in (None, ""):
+            try:
+                total += Decimal(str(entry["amount"]))
+            except ArithmeticError:
+                continue
+    return total
+
+
+def apply_layout(defaults: list[dict], layout: list | None) -> list[dict]:
+    """Baris tabel voucher setelah pengaturan PIC. Jumlah selalu dari baris bawaan (bukti dan pajak terbaru).
+    Kunci yang sudah tidak ada dilewati; baris bawaan yang belum diatur disisipkan setelah baris sebelumnya.
+    Baris tambahan (Tahap 21) membawa jumlahnya sendiri; jumlah minus dicetak sebagai potongan."""
+    if not layout:
+        return [dict(r) for r in defaults]
+    by_key = {r["key"]: r for r in defaults}
+    entries: list[dict] = []
+    placed: dict[str, int] = {}
+    for entry in layout:
+        if not isinstance(entry, dict):
+            continue
+        if entry.get("note"):
+            entries.append({"key": None, "keys": [], "text": str(entry["note"]), "amount": None, "cut": False,
+                            "source": "Keterangan", "note": True})
+            continue
+        if entry.get("extra"):
+            try:
+                amount = Decimal(str(entry.get("amount")))
+            except ArithmeticError:
+                continue
+            entries.append({"key": None, "keys": [], "text": str(entry["extra"]), "amount": abs(amount),
+                            "cut": amount < 0, "source": "Ditambahkan PIC", "extra": True})
+            continue
+        keys = [k for k in entry.get("keys") or [] if k in by_key and k not in placed]
+        if not keys or len({by_key[k]["cut"] for k in keys}) > 1:
+            continue
+        first = by_key[keys[0]]
+        text = entry.get("text") or (first["text"] if len(keys) == 1 else " + ".join(by_key[k]["text"] for k in keys))
+        entries.append({**first, "keys": keys, "text": text, "default_text": first["text"] if len(keys) == 1 else None,
+                        "amount": sum((by_key[k]["amount"] for k in keys), Decimal(0)), "merged": len(keys) > 1})
+        for k in keys:
+            placed[k] = len(entries) - 1
+    for i, r in enumerate(defaults):
+        if r["key"] in placed:
+            continue
+        prev = next((placed[d["key"]] for d in reversed(defaults[:i]) if d["key"] in placed), -1)
+        entries.insert(prev + 1, {**r, "keys": [r["key"]], "default_text": r["text"]})
+        placed = {k: (j + 1 if j > prev else j) for k, j in placed.items()}
+        placed[r["key"]] = prev + 1
+    return entries
+
+
+def voucher_rows(doc) -> tuple[list[tuple[str, Decimal | None, bool]], Decimal]:
+    """Baris tabel voucher setelah pengaturan PIC (Tahap 20): [(uraian, jumlah, potongan?)] dan total dibayarkan.
+    Baris keterangan berjumlah None (tidak ikut dihitung dan tidak bernomor)."""
+    rows = apply_layout(default_rows(doc), getattr(doc, "voucher_rows", None))
+    out = [(r["text"], r["amount"], r["cut"]) for r in rows]
+    paid = sum((-a if cut else a for _, a, cut in out if a is not None), Decimal(0))
+    return out, paid
 
 
 SIGN_BLOCK_H = 46  # mm per kotak: judul, ruang tanda tangan, garis, tiga baris keterangan

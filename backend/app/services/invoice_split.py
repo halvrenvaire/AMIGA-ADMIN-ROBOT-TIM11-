@@ -167,11 +167,6 @@ def confirm_front_pages(extractor, pdf: bytes, found: list[ExtractedInvoice], ch
         inv = found[i]
         inv.page = page
         apply_fee_reading(inv, info.amounts)
-        if inv.service_fee is None and inv.service_fee_unverified is not None:
-            # Angka tidak saling cocok: baca ulang halaman depan itu sekali (AI kadang salah baca satu angka)
-            again = check_page(reader, pdf, page, usage)
-            if again is not None and again.starts_invoice:
-                apply_fee_reading(inv, again.amounts)
     if len(found) > 1:
         # Halaman depan invoice yang terlewat saat pemindaian (berkas DSS: invoice ke-2 di halaman 5 kadang tidak
         # terdaftar). Ditambahkan sebagai bukti sendiri; data kepalanya dibaca AI dari potongan halamannya nanti.
@@ -203,24 +198,15 @@ def total_from_amounts(rows) -> Decimal | None:
     return None
 
 
-def check_page(reader, pdf: bytes, page: int, usage: dict):
-    try:
-        return reader(cut_pages(pdf, page, page), usage)
-    except Exception as e:  # noqa: BLE001 - hasil sebelumnya tetap dipakai
-        log.warning("Halaman %d gagal dibaca ulang: %s", page, e)
-        return None
-
-
 def apply_fee_reading(inv: ExtractedInvoice, amounts: list) -> None:
     """Dasar potongan PPh 23 dari blok ringkasan halaman depan. Hanya untuk invoice yang memisahkan imbalan jasa dari
-    penggantian biaya; imbalan yang tidak cocok dengan PPN tercetak tidak dipakai (PIC mengisi DPP sendiri)."""
+    penggantian biaya; tanpa baris berlabel imbalan jasa, DPP diisi PIC sendiri."""
     reading = fee_from_amounts(amounts)
     if not reading.split:
         return
     inv.raw = {**(inv.raw or {}), "summary_amounts": amounts}
     if reading.fee is not None:
         inv.service_fee, inv.service_fee_unverified = reading.fee, None
-        inv.vat_printed = reading.vat or inv.vat_printed
     else:
         inv.service_fee = None
         inv.service_fee_unverified = reading.unverified or inv.service_fee_unverified

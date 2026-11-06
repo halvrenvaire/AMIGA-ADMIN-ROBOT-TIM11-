@@ -270,6 +270,7 @@ class DocumentSummary(BaseModel):
     extraction_mode: Literal["TOTAL_ONLY", "ITEMIZED"] = "ITEMIZED"
     include_account: bool = False  # rekening tujuan diisi, dicek, dan dicetak di voucher
     auto_tax: bool = True  # otomatis terapkan saran pajak per invoice
+    pph_method: Literal["deduct", "add"] = "deduct"  # Tahap 21: cara hitung PPh untuk seluruh voucher
 
 
 class IssueItem(BaseModel):
@@ -363,6 +364,9 @@ class DocumentDetail(DocumentSummary):
     account_check: dict | None = None
     # Total tagihan, potongan pajak, dan nilai bersih yang dibayarkan voucher (Tahap 4)
     tax_summary: "TaxSummaryOut | None" = None
+    # Tabel voucher setelah pengaturan PIC (Tahap 20); voucher_rows_custom = PIC sudah mengubahnya
+    voucher_rows: list["VoucherRowOut"] = []
+    voucher_rows_custom: bool = False
     # Isi manual: AI dimatikan/gagal membaca sebagian atau semua invoice ({status, files, message})
     ai_manual: dict | None = None
     # Tahap 15: invoice dalam PDF melebihi batas per voucher: {"limit", "files": [{"file", "skipped"}]}
@@ -400,53 +404,80 @@ class TaxLineOut(BaseModel):
     base: Decimal
     amount: Decimal
     detail: str | None = None  # PPh per baris: uraian baris yang dipotong
-
-
-class VatLineOut(BaseModel):
-    invoice_no: str | None
-    mode: Literal["excluded", "included", "none"]
-    rate: Decimal
-    amount: Decimal  # PPN yang termasuk di total tagihan
-    show: bool  # rincian PPN dicetak di voucher
-    warning: str | None = None  # PPN invoice berbeda dengan hitungan sistem (tidak memblokir)
+    method: Literal["deduct", "add"] = "deduct"  # "add": PPh ditambahkan ke jumlah bukti (ditanggung perusahaan)
 
 
 class TaxSummaryOut(BaseModel):
     gross: Decimal | None
-    tax_total: Decimal
+    tax_total: Decimal  # PPh yang dikurangi
+    added_total: Decimal = Decimal(0)  # PPh yang ditambahkan (Tahap 20)
+    extra_total: Decimal = Decimal(0)  # baris tambahan PIC di tabel voucher (Tahap 21)
     net: Decimal | None
     lines: list[TaxLineOut] = []
-    vat: list[VatLineOut] = []
+
+
+class VoucherRowOut(BaseModel):
+    """Satu baris tabel voucher setelah pengaturan PIC (Tahap 20)."""
+    key: str | None  # kunci baris pertama; None = baris keterangan
+    keys: list[str] = []
+    text: str
+    default_text: str | None = None
+    amount: Decimal | None  # None = baris keterangan tanpa jumlah
+    cut: bool = False  # dicetak (x) dan mengurangi total
+    source: str
+    tax: bool = False
+    note: bool = False
+    merged: bool = False
+    extra: bool = False  # baris tambahan PIC (Tahap 21): uraian dan jumlah diisi PIC
+    parts: list[dict] = []  # baris bawaan penyusun: {key, text, amount, source}
+
+
+class AttachmentUpdate(BaseModel):
+    """Pengaturan lampiran satu bukti (Tahap 20); field yang tidak dikirim = tetap. Tata letak per lembar diatur untuk
+    seluruh voucher (Tahap 21, AttachmentSettingsUpdate)."""
+    show: bool | None = None
+    rotate: Literal[0, 90, 180, 270] | None = None
+    pages: list[int] | None = Field(None, max_length=500)  # kosong = semua halaman bukti
+    order: int | None = Field(None, ge=0, le=1000)
+
+
+class PphMethodUpdate(BaseModel):
+    """Cara hitung PPh untuk seluruh voucher (Tahap 21)."""
+    method: Literal["deduct", "add"]
+
+
+class AttachmentSettingsUpdate(BaseModel):
+    """Lampiran seluruh voucher (Tahap 21). per_page 0 = saran sistem; dedupe = halaman sama dilampirkan sekali."""
+    per_page: Literal[0, 1, 2, 4, 6, 8, 10] | None = None
+    dedupe: bool | None = None
+
+
+class VoucherRowsUpdate(BaseModel):
+    """Pengaturan tabel voucher: [{"keys": [...], "text": str|None}] atau {"note": str}, berurutan."""
+    rows: list[dict] = Field(default_factory=list, max_length=600)
 
 
 class TaxLineChoice(BaseModel):
     """Pengaturan pajak satu baris rincian (indeks mulai 0)."""
     index: int = Field(ge=0, lt=300)
     pph: str | None = Field(None, max_length=20)  # mode per baris; kosong/NONE = tidak dipotong
-    vat: bool | None = None  # baris kena PPN
-    kind: Literal["item", "vat"] | None = None  # jenis baris bila PIC mengoreksi tebakan sistem
-
-
-class VatChoice(BaseModel):
-    """PPN satu invoice: harga belum termasuk PPN (ditambahkan), sudah termasuk PPN, atau tidak ada."""
-    mode: Literal["excluded", "included", "none", "separate"]  # "separate" = PPN terpisah (format lama) = "excluded"
-    rate: Decimal = Field(Decimal(11), gt=0, le=100)
-    show: bool = False  # cetak rincian PPN di voucher (bawaan: PPN dilebur ke nilai barang)
 
 
 class TaxChoice(BaseModel):
-    """Pilihan pajak PIC untuk satu invoice. `base` kosong = DPP otomatis dari rincian (tanpa baris PPN).
+    """Pilihan pajak PIC untuk satu invoice. `base` kosong = DPP otomatis dari rincian.
     `mode` "line": PPh dipilih per baris lewat `lines` (DPP otomatis per baris; `code` dan `base` diabaikan)."""
     code: str = Field("NONE", max_length=20)
     npwp: bool = True
     base: Decimal | None = Field(None, ge=0)
     mode: Literal["invoice", "line"] = "invoice"
     lines: list[TaxLineChoice] = Field(default_factory=list, max_length=300)
-    vat: VatChoice | None = None
-    # Hitung pajak otomatis (bawaan). False: DPP (`base`), PPN (`vat_amount`), dan potongan PPh (`amount`) diisi manual
+    # Hitung pajak otomatis (bawaan). False: DPP (`base`) dan PPh (`amount`) diisi manual
     calc: bool = True
-    vat_amount: Decimal | None = Field(None, ge=0)
     amount: Decimal | None = Field(None, ge=0)
+    # Cara hitung PPh (Tahap 20). Tahap 21: diabaikan, mengikuti cara hitung voucher (documents.pph_method)
+    method: Literal["deduct", "add"] = "deduct"
+    # Tahap 21: DPP diambil dari imbalan jasa yang dibaca AI (belum pasti); ditandai agar PIC/Reviewer mencocokkannya
+    base_check: bool = False
 
 
 class OptionsUpdate(BaseModel):
@@ -493,8 +524,6 @@ class LineItemIn(BaseModel):
     subtotal: Decimal | None = None
     # Pengaturan pajak baris (diatur di panel pajak; ikut dikirim ulang saat data invoice disimpan)
     pph: str | None = Field(None, max_length=20)
-    vat: bool | None = None
-    kind: Literal["item", "vat"] | None = None
 
 
 class FileDataUpdate(BaseModel):
@@ -676,6 +705,8 @@ class VoucherRow(BaseModel):
     total: Decimal | None  # nilai yang dibayarkan (setelah potongan pajak)
     gross: Decimal | None = None  # total tagihan sebelum potongan
     tax_total: Decimal = Decimal(0)
+    added_total: Decimal = Decimal(0)  # PPh yang ditambahkan ke jumlah bukti (Tahap 20)
+    extra_total: Decimal = Decimal(0)  # baris tambahan PIC di tabel voucher (Tahap 21)
     status: DocStatus
     approved_by: str
     pic_name: str | None = None  # PIC Klien pengaju: pengunggah, atau PIC yang diwakili Intake Support

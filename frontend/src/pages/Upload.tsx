@@ -6,16 +6,17 @@ import { useAuth } from "../auth";
 import { SignerPicker } from "../components/SignerPicker";
 import { EMPTY_PROFILE, SubmitterProfileFields, type LockedProfile, type SubmitterProfile } from "../components/SubmitterProfile";
 import { SignatureImage } from "../components/Signature";
+import { MethodPicker } from "../components/TaxPanel";
 import { Alert, Modal } from "../components/ui";
 import { tanggal, todayIso, REQUEST_CATEGORIES } from "../format";
-import type { DocumentSummary, ExtractionMode, Signatory } from "../types";
+import type { DocumentSummary, ExtractionMode, Signatory, TaxMethod } from "../types";
 
 const MAX_MB = 10;
 // Batas bukti per voucher: Reimburse (bon tol, parkir) bisa sampai 20, kategori lain 10
 const maxFilesFor = (category: string) => (category === "Voucher Pengeluaran Reimburse" ? 20 : 10);
 
 const IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"];
-const ACCEPT = "application/pdf,.pdf,image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp";
+export const ACCEPT = "application/pdf,.pdf,image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp";
 const isImage = (f: File) => IMAGE_TYPES.includes(f.type) || /\.(jpe?g|png|webp)$/i.test(f.name);
 /** PDF atau foto invoice; foto diubah menjadi PDF oleh server (isi file diperiksa lagi di server). */
 const isAccepted = (f: File) => f.type === "application/pdf" || /\.pdf$/i.test(f.name) || isImage(f);
@@ -51,6 +52,7 @@ export function Upload() {
   const [dueDate, setDueDate] = useState("");
   const [includeAccount, setIncludeAccount] = useState(false);
   const [autoTax, setAutoTax] = useState(true);
+  const [pphMethod, setPphMethod] = useState<TaxMethod>("deduct");
   const [files, setFiles] = useState<File[]>([]);
   // File yang sedang dilihat di pratinjau (hanya di browser, belum dikirim ke server)
   const [previewFile, setPreviewFile] = useState<File | null>(null);
@@ -107,6 +109,7 @@ export function Upload() {
     form.set("extraction_mode", mode);
     form.set("include_account", String(includeAccount));
     form.set("auto_tax", String(autoTax));
+    form.set("pph_method", pphMethod);
     form.set("submitter_source", profile.source);
     if (profile.source === "MANUAL") {
       form.set("submitter_name", profile.name.trim());
@@ -198,6 +201,11 @@ export function Upload() {
           </div>
           <small className="muted">Mode masih bisa diganti di halaman berikutnya.</small>
 
+          <div className="field">
+            <label>Cara hitung PPh <span className="muted">· berlaku untuk semua bukti, bisa diubah di draf</span></label>
+            <MethodPicker value={pphMethod} onChange={setPphMethod} />
+          </div>
+
           <details className="extras">
             <summary>Fitur tambahan <span className="muted">(opsional)</span></summary>
             <div className="extras-body">
@@ -226,7 +234,7 @@ export function Upload() {
               {includeAccount && <small className="muted">AI ikut membaca bank dan nomor rekening, lalu dicek ke data vendor dan dicetak di voucher.</small>}
               <label className="toggle">
                 <input type="checkbox" checked={autoTax} onChange={(e) => setAutoTax(e.target.checked)} />
-                Atur pajak secara otomatis <span className="muted">· sistem langsung menerapkan rekomendasi PPh &amp; PPN ke setiap invoice (bisa diubah di draf)</span>
+                Atur pajak secara otomatis <span className="muted">· sistem langsung menerapkan rekomendasi PPh ke setiap bukti (bisa diubah di draf)</span>
               </label>
             </div>
           </details>

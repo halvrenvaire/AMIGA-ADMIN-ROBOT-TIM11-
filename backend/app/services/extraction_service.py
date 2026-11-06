@@ -8,7 +8,7 @@ import re
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import date
-from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+from decimal import Decimal, InvalidOperation
 from itertools import combinations
 
 from app.config import settings
@@ -40,15 +40,14 @@ Tugasmu dua, berurutan:
    atau mengarang data yang tidak tertulis (mis. rekening yang tidak ada di dokumen).
    Untuk "irrelevant", isi semua field data dengan null dan line_items dengan []."""
 
-# Komponen biaya dan PPN tercetak. Dipakai kedua mode baca. AI hanya MENYALIN label dan angka yang tercetak (pembacaan
+# Komponen biaya. Dipakai kedua mode baca. AI hanya MENYALIN label dan angka yang tercetak (pembacaan
 # nyata: model kecil tidak andal bila disuruh memilih mana yang imbalan jasa). Kode yang menentukan mana imbalan jasa
 # dari labelnya (service_fee_from_components); potongan PPh dihitung sistem, dan PIC yang memeriksa serta mengubahnya.
 FEE_RULES = """"components": hanya bila invoice jasa memecah tagihan menjadi beberapa komponen biaya di blok ringkasan
 (mis. "Total Basic Fee", "Total Overtime", "Total Management Fee & Development") sebelum baris "Total Amount" / "Sub total"
 / PPN. Salin SETIAP komponen itu apa adanya: "label" persis seperti tertulis dan "amount" angkanya persis seperti
 tertulis. Jangan memilih, menjumlahkan, atau menghitung. Jangan masukkan "Total Amount", "Sub total", PPN, Biaya Meterai,
-atau "Total Invoice". Bila invoice tidak memecah tagihan seperti itu, isi [].
-"vat_amount": nilai PPN / VAT yang tercetak di invoice (mis. "VAT / PPN", "Jumlah PPN"), disalin persis; null bila tidak ada."""
+atau "Total Invoice". Bila invoice tidak memecah tagihan seperti itu, isi []."""
 
 # Hanya mode rincian: PDF jasa sering mengulang komponen yang sama di halaman invoice, lampiran, dan Faktur Pajak
 DEDUP_RULE = """Satu komponen biaya sering tertulis berulang di halaman invoice, lampiran rincian, dan Faktur Pajak. Catat
@@ -65,7 +64,6 @@ INSTRUCTION = """Kembalikan HANYA satu objek JSON (tanpa teks lain) dengan bentu
   "line_items": [{"kind": "item"|"fee"|"tax"|"discount"|"summary", "description": string|null, "qty": number|null, "unit_price": string|null, "subtotal": string|null}],
   "total": string|null,
   "components": [{"label": string, "amount": string}],
-  "vat_amount": string|null,
   "bank_name": string|null,
   "account_no": string|null,
   "account_name": string|null
@@ -114,7 +112,6 @@ TOTAL_INSTRUCTION = """Kembalikan HANYA satu objek JSON (tanpa teks lain):
   "invoice_date": "YYYY-MM-DD"|null,
   "total": string|null,
   "service_fee": string|null,
-  "vat_amount": string|null,
   "description": string|null{account}
 }}
 """ + FEE_RULES + """
@@ -122,7 +119,7 @@ TOTAL_INSTRUCTION = """Kembalikan HANYA satu objek JSON (tanpa teks lain):
 penerbit tagihan, bukan judul bagian seperti "Penjual" atau "Dari". "total": jumlah akhir yang harus dibayar (Grand
 Total / Total Bayar / Amount Due), ditulis persis seperti di dokumen sebagai teks (mis. "Rp 2.695.000").
 "service_fee": imbalan jasa penerbit (mis. "Management Fee"), disalin persis HANYA bila invoice memecah tagihan menjadi
-imbalan jasa dan penggantian biaya; null bila tidak. JANGAN mengisi dengan kode pegawai/driver (mis. DD00002). Harus berupa nominal uang (rupiah) atau null. "vat_amount": PPN yang tercetak; null bila tidak ada.
+imbalan jasa dan penggantian biaya; null bila tidak. JANGAN mengisi dengan kode pegawai/driver (mis. DD00002). Harus berupa nominal uang (rupiah) atau null.
 "description": uraian ringkas peruntukan atau jenis jasa/barang (mis. "Management Fee & Development Driver A", "Cetak Payung", atau "Pengadaan seragam"), disalin dari invoice atau lampirannya; null bila tidak ada.
 Tanggal dokumen Indonesia ditulis hari-bulan-tahun ("12-10-2026" = "2026-10-12")."""
 
@@ -185,7 +182,6 @@ halaman {first}). Kembalikan HANYA satu objek JSON (tanpa teks lain):
       "invoice_date": "YYYY-MM-DD"|null,
       "total": string|null,
       "service_fee": string|null,
-      "vat_amount": string|null,
       "description": string|null{account}
     }}
   ]
@@ -198,7 +194,6 @@ bukan judul bagian seperti "Penjual" atau "Dari". "total": jumlah akhir yang har
 di dokumen sebagai teks (mis. "Rp 2.695.000").
 "service_fee": imbalan jasa penerbit (mis. "Management Fee" atau "Management Fee & Development"), disalin persis
 HANYA bila invoice memecah tagihan menjadi imbalan jasa dan penggantian biaya/basic fee; null bila tidak. JANGAN mengisi dengan kode pegawai/driver (mis. DD00002). Harus berupa NOMINAL UANG (rupiah), atau null jika tidak ada.
-"vat_amount": nilai PPN / VAT yang tercetak di invoice (mis. "VAT / PPN", "Jumlah PPN"); null bila tidak ada.
 "description": uraian singkat peruntukan atau nama layanan/driver jika tertulis (mis. "Management Fee & Development Driver A", "Overtime Driver - Driver A"); null bila tidak ada.
 PENTING: Faktur Pajak (nomor seri 16 digit, diawali 040 atau semacamnya) BUKAN invoice dan TIDAK BOLEH masuk ke daftar invoices.
 Tanggal dokumen Indonesia ditulis hari-bulan-tahun ("12-10-2026" = "2026-10-12")."""
@@ -274,11 +269,10 @@ class ExtractedInvoice:
     usage: dict = field(default_factory=dict)
     # Tahap 15: halaman awal invoice di berkas asli (hasil pemindaian berkas berisi beberapa invoice)
     page: int | None = None
-    # Disalin dari invoice: nilai imbalan jasa penerbit (mis. Management Fee) bila dipisah dari penggantian biaya,
-    # dan PPN yang tercetak. Dasar saran potongan PPh; PIC yang memutuskan.
+    # Disalin dari invoice: nilai imbalan jasa penerbit (mis. Management Fee) bila dipisah dari penggantian biaya.
+    # Dasar saran potongan PPh; PIC yang memutuskan.
     service_fee: Decimal | None = None
-    vat_printed: Decimal | None = None
-    # Imbalan jasa yang dibaca AI tetapi tidak cocok dengan PPN tercetak: tidak dipakai, hanya ditampilkan ke PIC
+    # Imbalan jasa yang terbaca tetapi tidak bisa dipastikan: tidak dipakai, hanya ditampilkan ke PIC
     service_fee_unverified: Decimal | None = None
     description: str | None = None
 
@@ -484,18 +478,15 @@ def parse_response(text: str) -> ExtractedInvoice:
         lines, total = [], None
 
     keep = doc_class != IRRELEVANT
-    # Imbalan jasa dari AI hanya dipakai bila cocok dengan PPN yang tercetak (PPN dikenakan atas imbalan jasa itu).
-    # Pembacaan nyata: AI kadang memilih angka komponen yang salah; PPN tercetak menangkap kesalahan itu.
+    # Imbalan jasa: dari label komponen yang disalin AI, atau nilai imbalan jasa yang disalin AI. Dulu angkanya dipakai
+    # hanya bila cocok dengan PPN tercetak (pembacaan nyata: AI sering memilih angka komponen yang salah). Sejak
+    # Tahap 20 PPN tidak dibaca, jadi angka ini tidak bisa dipastikan: hanya ditampilkan ke PIC sebagai petunjuk,
+    # tidak dipakai otomatis sebagai dasar PPh 23.
     fee = service_fee_from_components(data.get("components")) or _positive(data.get("service_fee"))
-    vat, unverified_fee = _positive(data.get("vat_amount")), None
 
     # Sanity check: nilai imbalan jasa tidak boleh berupa angka kecil kode driver (mis. 5354 dari DD00002) bila total jutaan
     if fee is not None and total is not None and total >= Decimal("1000000") and fee < Decimal("50000"):
         fee = None
-
-    if fee is not None and vat is not None and not fee_matches_vat(fee, vat):
-        fee, unverified_fee = None, fee
-        data = {**data, "service_fee_rejected": str(unverified_fee)}
     text = lambda key: to_text(data.get(key)) if keep else None  # noqa: E731
     return ExtractedInvoice(
         vendor_name=vendor_name if keep else None,
@@ -510,9 +501,7 @@ def parse_response(text: str) -> ExtractedInvoice:
         not_invoice_reason=reason,
         raw=data,
         doc_class=doc_class,
-        service_fee=fee if keep else None,
-        vat_printed=vat if keep else None,
-        service_fee_unverified=unverified_fee if keep else None,
+        service_fee_unverified=fee if keep else None,
         description=text("description"),
     )
 
@@ -544,39 +533,27 @@ def service_fee_from_components(components) -> Decimal | None:
     return fee if fee > 0 and has_pass_through else None
 
 
-def fee_matches_vat(fee: Decimal, vat: Decimal, tolerance: Decimal = Decimal(100)) -> bool:
-    """PPN tercetak sama dengan 11% atau 12% dari imbalan jasa (selisih pembulatan maks. Rp 100)."""
-    return any(abs(fee * rate / 100 - vat) <= tolerance for rate in (Decimal(11), Decimal(12)))
-
-
 AMOUNT_TEXT = re.compile(r"\s*(rp\.?\s*)?-?[\d.,\s]+(,-+|\.-+|-+)?\s*", re.IGNORECASE)
-
-
-VAT_LABEL = re.compile(r"\b(vat|ppn)\b", re.IGNORECASE)
-SUBTOTAL_LABEL = re.compile(r"sub\s*total|subjected|terkena|dpp|dasar", re.IGNORECASE)
-EXACT = Decimal(1)  # selisih pembulatan PPN (Rp) saat mencocokkan angka tercetak satu sama lain
 
 
 @dataclass
 class FeeReading:
     """Dasar potongan PPh 23 dari blok ringkasan invoice yang memisahkan imbalan jasa dari penggantian biaya."""
     split: bool = False  # invoice memuat komponen penggantian biaya (gaji, BPJS, lembur) di samping imbalan jasa
-    fee: Decimal | None = None  # imbalan jasa yang cocok dengan PPN tercetak
-    vat: Decimal | None = None
-    unverified: Decimal | None = None  # imbalan jasa menurut label, tetapi tidak cocok dengan PPN
+    fee: Decimal | None = None  # imbalan jasa yang sudah pasti (sejak Tahap 20 tidak ada lagi: tanpa pencocokan PPN)
+    unverified: Decimal | None = None  # jumlah baris berlabel imbalan jasa: petunjuk untuk PIC
 
 
 def fee_from_amounts(rows) -> FeeReading:
     """Imbalan jasa dari baris ringkasan yang disalin AI (label + angka).
 
-    Batasan (invoice DSS, voucher 1702): PPh 23 dipotong dari imbalan jasa milik vendor, yaitu bagian tagihan yang
-    dikenai PPN (mis. "Management Fee & Development"). Penggantian biaya yang diteruskan (Basic Fee, BPJS, Overtime
-    driver) tidak dikenai PPN dan bukan dasar PPh 23. Karena itu imbalan jasa harus cocok dengan PPN tercetak:
-    imbalan x 11% = PPN, atau DPP nilai lain x 12% = PPN dengan imbalan = DPP x 12/11 (PPN 12% sejak 2025).
-    AI kadang menggeser angka satu baris, jadi pencocokan memakai semua angka di blok itu, bukan hanya labelnya."""
+    Batasan (invoice DSS, voucher 1702): PPh 23 dipotong dari imbalan jasa milik vendor (mis. "Management Fee &
+    Development"), bukan dari penggantian biaya yang diteruskan (Basic Fee, BPJS, Overtime driver). Dulu imbalan jasa
+    dipastikan dengan mencocokkannya ke PPN tercetak. Sejak Tahap 20 PPN tidak dibaca, jadi jumlah baris berlabel
+    imbalan jasa hanya menjadi petunjuk untuk PIC (`unverified`), tidak dipakai otomatis."""
     if not isinstance(rows, list):
         return FeeReading()
-    labelled, values, vat, split = Decimal(0), [], None, False
+    labelled, split = Decimal(0), False
     for row in rows:
         if not isinstance(row, dict):
             continue
@@ -585,36 +562,9 @@ def fee_from_amounts(rows) -> FeeReading:
             split = True
         elif SERVICE_FEE_LABEL.search(label) and value is not None:
             labelled += value
-        if value is not None:
-            values.append(value)
-            if VAT_LABEL.search(label) and not SUBTOTAL_LABEL.search(label) and vat is None:
-                vat = value
     if not split:
         return FeeReading()
-    candidates: set[Decimal] = set()
-    for a in values:
-        for v in values:
-            if v >= a:
-                continue
-            if abs(a * 11 / 100 - v) <= EXACT:
-                candidates.add(a)
-            elif abs(a * 12 / 100 - v) <= EXACT:
-                candidates.add((a * 12 / 11).quantize(Decimal(1), rounding=ROUND_HALF_UP))
-    labelled = labelled or None
-    # Selisih dua angka (mis. Total Invoice - Total Amount = PPN) ikut dipakai bila baris PPN sendiri salah terbaca
-    diffs = {a - b for a in values for b in values if a > b}
-    if labelled is not None and (any(abs(labelled - c) <= EXACT for c in candidates)
-                                 or any(abs(labelled * 11 / 12 - v) <= EXACT for v in values)
-                                 or any(abs(labelled * 11 / 100 - d) <= EXACT for d in diffs)):
-        # Cocok dengan PPN, dengan "Sub total terkena PPN" (DPP nilai lain = imbalan x 11/12), atau dengan selisih
-        # total invoice dan jumlah sebelum PPN
-        fee = labelled
-    elif len(candidates) == 1:
-        fee = next(iter(candidates))
-    else:
-        return FeeReading(split=True, vat=vat, unverified=labelled)
-    matched = next((v for v in [*values, *sorted(diffs)] if abs(fee * 11 / 100 - v) <= EXACT), vat)
-    return FeeReading(split=True, fee=fee, vat=matched)
+    return FeeReading(split=True, unverified=labelled or None)
 
 
 def _positive(value) -> Decimal | None:

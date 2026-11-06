@@ -35,7 +35,7 @@ def dss_invoice(row) -> ExtractedInvoice:
     number, passthrough, fee, vat, total, _ = row
     assert passthrough + fee + vat == total
     return ExtractedInvoice(vendor_name=VENDOR, invoice_no=number, invoice_date=date(2026, 4, 9), total=Decimal(total),
-                            service_fee=Decimal(fee), vat_printed=Decimal(vat))
+                            service_fee=Decimal(fee))
 
 
 def dss_page_infos() -> list[PageInfo]:
@@ -113,13 +113,14 @@ def test_slice_pdf_keeps_page_range():
 
 # --- Salinan angka pajak dari invoice ---
 
-def test_parse_response_copies_service_fee_and_printed_vat():
+def test_parse_response_keeps_service_fee_only_as_a_hint():
+    # Tahap 20: tanpa PPN, imbalan jasa dari AI tidak bisa dipastikan sehingga tidak dipakai otomatis
     inv = parse_response('{"document_class":"invoice","vendor_name":"PT Demo Solusi Sejati",'
-                         '"invoice_no":"005-PI-2604-00322","total":"8,933,846.00",'
-                         '"service_fee":"2,304,696.00","vat_amount":"253,517.00"}')
-    assert (inv.total, inv.service_fee, inv.vat_printed) == (Decimal(8933846), Decimal(2304696), Decimal(253517))
-    none = parse_response('{"document_class":"invoice","vendor_name":"X","total":"1000","service_fee":null,"vat_amount":"0"}')
-    assert none.service_fee is None and none.vat_printed is None
+                         '"invoice_no":"005-PI-2604-00322","total":"8,933,846.00","service_fee":"2,304,696.00"}')
+    assert (inv.total, inv.service_fee, inv.service_fee_unverified) == (Decimal(8933846), None, Decimal(2304696))
+    assert not hasattr(inv, "vat_printed")
+    none = parse_response('{"document_class":"invoice","vendor_name":"X","total":"1000","service_fee":null}')
+    assert none.service_fee is None and none.service_fee_unverified is None
 
 
 def test_pph23_suggestion_uses_service_fee_as_base():
@@ -136,7 +137,7 @@ def test_line_suggestions_tax_only_the_service_fee_line():
         {"description": "Total Management Fee & Development - Driver Service", "subtotal": "2304696"},
         {"description": "VAT / PPN", "subtotal": "253517"}]}
     got = tax_service.suggest_lines_by_rules(data, False)
-    assert [g and g["code"] for g in got] == ["NONE", "PPH23", None]
+    assert [g and g["code"] for g in got] == ["NONE", "PPH23", "NONE"]
 
 
 # --- Alur lengkap: satu berkas gabungan menjadi satu voucher ---
@@ -163,7 +164,7 @@ def test_combined_file_becomes_one_invoice_per_part_with_pph_rows(extractor, aut
     for f, row in zip(doc["files"], DSS):
         sug = f["data"]["tax_suggestion"]
         assert sug["code"] == "PPH23" and Decimal(sug["base"]) == row[2]
-        assert Decimal(f["data"]["vat_printed"]) == row[3]
+        assert "vat_printed" not in f["data"]
 
     # PIC menerapkan saran (dasar = imbalan jasa), lalu voucher: 6 baris invoice + 6 potongan + total bersih
     for f, row in zip(doc["files"], DSS):
@@ -243,18 +244,12 @@ REAL_AI_FEES = [
 ]
 
 
-def test_service_fee_must_match_printed_vat_else_it_is_not_used():
-    for total, fee, vat, correct in REAL_AI_FEES:
+def test_ai_service_fee_is_never_used_automatically():
+    # Pembacaan nyata: AI sering memilih angka yang salah. Tanpa pencocokan PPN (Tahap 20) semua angka hanya petunjuk
+    for total, fee, _, _ in REAL_AI_FEES:
         inv = parse_response(f'{{"document_class":"invoice","vendor_name":"{VENDOR}","invoice_no":"X-1",'
-                             f'"total":"{total}","service_fee":"{fee}","vat_amount":"{vat}"}}')
-        if correct:
-            assert inv.service_fee == Decimal(fee) and inv.service_fee_unverified is None
-        else:
-            assert inv.service_fee is None and inv.service_fee_unverified == Decimal(fee)
-            assert inv.raw["service_fee_rejected"] == fee
-    # Tanpa PPN tercetak, angkanya tidak bisa diperiksa dan tetap dipakai (PIC yang memeriksa)
-    inv = parse_response(f'{{"document_class":"invoice","vendor_name":"{VENDOR}","total":"1000000","service_fee":"300000"}}')
-    assert inv.service_fee == Decimal(300000)
+                             f'"total":"{total}","service_fee":"{fee}"}}')
+        assert inv.service_fee is None and inv.service_fee_unverified == Decimal(fee)
 
 
 def test_rejected_fee_gives_no_base_in_pph_suggestion():
@@ -262,7 +257,9 @@ def test_rejected_fee_gives_no_base_in_pph_suggestion():
                          f'"service_fee":"5341665","vat_amount":"253517"}}')
     data = document_processing.part_to_data(inv)
     assert "service_fee" not in data and data["service_fee_unverified"] == "5341665"
-    assert tax_service.suggest(None, [data], False, {"NONE", "PPH23"})[0].base is None
+    # Tahap 21 (Q21.6): angka yang belum pasti tetap disarankan sebagai DPP, ditandai untuk dicocokkan PIC
+    sug = tax_service.suggest(None, [data], False, {"NONE", "PPH23"})[0]
+    assert (sug.code, sug.base, sug.base_check) == ("PPH23", Decimal("5341665"), True)
 
 
 def test_long_files_are_not_checked_to_protect_token_cost(extractor, auto_split, monkeypatch):
@@ -278,25 +275,19 @@ def test_long_files_are_not_checked_to_protect_token_cost(extractor, auto_split,
 def read_components(components, vat, total="8933846"):
     import json
     return parse_response(json.dumps({"document_class": "invoice", "vendor_name": VENDOR, "invoice_no": "X-1", "total": total,
-                                      "components": components, "vat_amount": vat}))
+                                      "components": components}))
 
 
 def test_service_fee_is_derived_from_copied_components():
     basic = read_components([{"label": "Total Basic Fee", "amount": "6,375,633.00"},
                              {"label": "Total Overtime", "amount": "0.00"},
                              {"label": "Total Management Fee & Development", "amount": "2,304,696.00"}], "253,517.00")
-    assert basic.service_fee == Decimal(2304696) and basic.service_fee_unverified is None
+    assert basic.service_fee is None and basic.service_fee_unverified == Decimal(2304696)
     overtime = read_components([{"label": "Total Basic Fee", "amount": "0.00"},
                                 {"label": "Total Overtime", "amount": "6,586,980.00"},
                                 {"label": "Total Management Fee & Development", "amount": "988,047.00"}],
                                "108,685.00", total="7683712")
-    assert overtime.service_fee == Decimal(988047)
-
-
-def test_component_fee_still_checked_against_printed_vat():
-    wrong = read_components([{"label": "Total Basic Fee", "amount": "6,375,633.00"},
-                             {"label": "Total Management Fee & Development", "amount": "2,304,696.00"}], "999,999.00")
-    assert wrong.service_fee is None and wrong.service_fee_unverified == Decimal(2304696)
+    assert overtime.service_fee_unverified == Decimal(988047)
 
 
 def test_plain_service_fee_line_without_pass_through_is_not_a_pph_base():

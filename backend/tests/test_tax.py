@@ -28,6 +28,9 @@ def draft(**kw):
 
 
 def set_tax(doc_id, position=1, email=PIC, **body):
+    if "method" in body:  # Tahap 21: cara hitung PPh berlaku untuk seluruh voucher
+        r = api(email).put(f"/documents/{doc_id}/pph-method", json={"method": body["method"]})
+        assert r.status_code == 200, r.text
     return api(email).put(f"/documents/{doc_id}/files/{position}/tax", json=body)
 
 
@@ -96,11 +99,13 @@ def test_editing_invoice_data_keeps_tax_and_recomputes_it(extractor):
     assert r.json()["files"][0]["data"]["tax_suggestion"]["code"] == "PPH23"
 
 
-def test_vat_line_is_not_part_of_the_tax_base(extractor):
+def test_ppn_line_is_an_ordinary_line_since_tahap_20(extractor):
+    # Tahap 20: PPN tidak lagi dideteksi. Baris "PPN 11%" di bukti adalah baris biasa dan ikut total bukti;
+    # PIC mengatur DPP sendiri (PPh per baris) bila baris itu tidak dikenai PPh
     extractor.result = invoice(line_items=JASA + [ExtractedLine("PPN 11%", None, None, Decimal(99000))],
                                total=Decimal(999000))
     tax = set_tax(draft()["id"], code="PPH23").json()["files"][0]["data"]["tax"]
-    assert tax["base"] == "900000" and tax["amount"] == "18000"
+    assert tax["base"] == "999000" and tax["amount"] == "19980" and "vat" not in tax
 
 
 def test_reimburse_is_not_deducted(extractor):
@@ -186,36 +191,33 @@ def test_only_pph26_still_needs_confirmation(tx):
     assert "Ppn 26" in rates["PPH26"]["description"]
 
 
-def test_owner_example_ppn_not_printed_and_pph23_from_value_before_ppn(extractor):
-    # Feedback owner 20 Okt 2026 (invoice PT SUKANADA DJAYA): PPN tidak diperhitungkan lagi; voucher memakai
-    # total invoice 949.050 dan PPh 23 2% dari nilai sebelum PPN (855.000) = 17.100, dibayar 931.950
+def test_ppn_printed_on_the_receipt_is_just_part_of_its_total(extractor):
+    # Tahap 20 (contoh invoice PT SUKANADA DJAYA): tidak ada perlakuan PPN. Baris PPN dicetak apa adanya sebagai
+    # baris biasa, jumlah semua baris = total bukti, PPh dihitung dari DPP yang diatur PIC
     extractor.result = invoice(
         vendor_name="PT SUKANADA DJAYA", invoice_no="4031987411", total=Decimal(949050),
         line_items=[ExtractedLine("COFFEE PRECIOUS CARGO 1 KG", Decimal(3), Decimal(285000), Decimal(855000)),
                     ExtractedLine("PPN", None, None, Decimal(94050))])
     doc_id = upload(submit=False).json()["id"]
-    tax = set_tax(doc_id, code="PPH23").json()["files"][0]["data"]["tax"]
+    tax = set_tax(doc_id, code="PPH23", base="855000").json()["files"][0]["data"]["tax"]
     assert (tax["base"], tax["amount"]) == ("855000", "17100")
     send(doc_id)
     approve(detail(doc_id))
     text = pdf_text(api(PIC).get(f"/documents/{doc_id}/voucher").content)
-    # PPN dilebur ke nilai barang; potongan PPh baris bernomor di bawahnya; jumlah baris = total dibayarkan
-    assert re.search(r"1 COFFEE PRECIOUS CARGO 1 KG \(3 x Rp ?285\.000, termasuk PPN\) Rp ?949\.050 "
-                     r"2 Potongan PPh 23 \(Rp ?855\.000 x 2%\) COFFEE PRECIOUS CARGO 1 KG \(Rp ?17\.100\)", text)
-    assert "94.050" not in text  # PPN tidak tampil sebagai baris sendiri
+    assert re.search(r"1 COFFEE PRECIOUS CARGO 1 KG \(3 x Rp ?285\.000\) Rp ?855\.000 2 PPN Rp ?94\.050", text)
+    assert "termasuk PPN" not in text
     assert re.search(r"TOTAL DIBAYARKAN Rp ?931\.950", text)
 
 
-def test_item_mentioning_ppn_is_not_treated_as_ppn_line():
-    assert tax_service.is_vat_line("PPN 11%") and tax_service.is_vat_line("[INV-002] ppn")
-    assert tax_service.is_vat_line("PB1 10%") and tax_service.is_vat_line("VAT")
-    assert not tax_service.is_vat_line("Jasa servis AC (harga termasuk PPN)")
+def test_default_base_is_the_sum_of_all_lines():
     data = {"total": "1110000", "line_items": [{"description": "Jasa servis AC (termasuk PPN)", "subtotal": "1000000"},
                                                {"description": "PPN 11%", "subtotal": "110000"}]}
-    assert tax_service.default_base(data) == Decimal(1000000)
+    assert tax_service.default_base(data) == Decimal(1110000)
+    assert tax_service.default_base({"total": "500000", "line_items": []}) == Decimal(500000)
+    assert not hasattr(tax_service, "is_vat_line") and not hasattr(tax_service, "vat_breakdown")
 
 
-def test_ppn_split_proportionally_over_items_and_rows_sum_to_paid():
+def test_voucher_rows_without_ppn_sum_to_paid():
     from types import SimpleNamespace as N
     from app.services.voucher_service import voucher_rows
     data = {"invoice_no": "INV-9", "total": "1110000", "line_items": [
@@ -224,17 +226,6 @@ def test_ppn_split_proportionally_over_items_and_rows_sum_to_paid():
         {"description": "PPN 11%", "subtotal": "110000"}],
         "tax": {"code": "PPH23", "name": "PPh 23", "rate": "2", "npwp": True, "base": "1000000", "amount": "20000"}}
     rows, paid = voucher_rows(N(files=[N(data=data)], extraction=None))
-    assert [(round(a), cut) for _, a, cut in rows] == [(666000, False), (444000, False), (20000, True)]
-    assert rows[2][0].endswith(") INV-9")  # beberapa barang: potongan menyebut nomor invoice
+    assert [(round(a), cut) for _, a, cut in rows] == [(600000, False), (400000, False), (110000, False), (20000, True)]
+    assert rows[3][0].endswith(") INV-9")  # beberapa barang: potongan menyebut nomor invoice
     assert paid == Decimal(1090000)
-
-
-def test_owner_1702_ppn_label_is_recognised():
-    # Faktur DSS (contoh voucher owner 1702) dibaca AI sebagai "Jumlah PPN (Pajak Pertambangan Nilai)"
-    data = {"total": "8933846", "line_items": [
-        {"description": "Basic Fee (Fixed) & BPJS Driver Service", "subtotal": "6375633"},
-        {"description": "Management Fee & Development Driver Service", "subtotal": "2304696"},
-        {"description": "Jumlah PPN (Pajak Pertambangan Nilai)", "subtotal": "253517"}]}
-    assert tax_service.is_vat_line("Jumlah PPN (Pajak Pertambangan Nilai)")
-    assert tax_service.is_vat_line("Total VAT") and not tax_service.is_vat_line("Jumlah barang PPN")
-    assert tax_service.default_base(data) == Decimal(8680329)  # Basic Fee + Management Fee, tanpa PPN

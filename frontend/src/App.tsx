@@ -8,6 +8,7 @@ import { Account } from "./pages/Account";
 import { AdminClients, AdminUsers } from "./pages/Admin";
 import { AssistantPage } from "./pages/AssistantPage";
 import { DocumentPage } from "./pages/DocumentPage";
+import { ProofWindow } from "./pages/ProofWindow";
 import { HistoryPage } from "./pages/HistoryPage";
 import { Histories, MyReviews, SearchResults, Submissions } from "./pages/Lists";
 import { Signatories, TaxRates, Vendors } from "./pages/Reference";
@@ -43,6 +44,8 @@ export function App() {
       <BrowserRouter>
         <Routes>
           <Route path="/login" element={<Login />} />
+          {/* Jendela bukti terpisah (monitor kedua): tanpa sidebar/topbar */}
+          <Route path="/dokumen/:id/bukti" element={<Protected><ProofWindow /></Protected>} />
           <Route element={<Protected><Layout /></Protected>}>
             <Route index element={<Home />} />
             <Route path="antrean" element={<Protected roles={["SERVICE_LEAD", "FINANCE_REVIEWER"]}><Queue /></Protected>} />

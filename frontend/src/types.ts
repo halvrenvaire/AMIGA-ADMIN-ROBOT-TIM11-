@@ -68,6 +68,8 @@ export interface DocumentSummary {
   include_account?: boolean;
   /** Otomatis terapkan saran pajak AI/aturan ke setiap invoice. */
   auto_tax?: boolean;
+  /** Cara hitung PPh untuk seluruh voucher (Tahap 21). */
+  pph_method?: TaxMethod;
 }
 
 export type ExtractionMode = "TOTAL_ONLY" | "ITEMIZED";
@@ -114,42 +116,37 @@ export interface FileData {
   service_description?: string | null;
   /** Pilihan pajak PIC (Tahap 4); tarif disalin saat dipilih. */
   tax?: TaxChoice | null;
-  /** Saran PPh tiap baris (aturan kata kunci, atau AI bila diminta PIC); null untuk baris PPN. */
+  /** Saran PPh tiap baris (aturan kata kunci, atau AI bila diminta PIC). */
   line_suggestions?: (LineSuggestion | null)[];
   /** `base`: dasar potongan yang disarankan (imbalan jasa saja) bila invoice memisahkan fee dari penggantian biaya. */
   tax_suggestion?: {
     code: string; name: string; reason: string; source: "ai" | "aturan"; base?: string;
-    vat?: { mode: "included" | "excluded" | "none"; rate: string; amount: string; reason: string }
   } | null;
-  /** Disalin AI dari invoice: imbalan jasa penerbit (mis. Management Fee) dan PPN yang tercetak. */
+  /** Imbalan jasa penerbit (mis. Management Fee) yang sudah pasti; DPP PPh 23. */
   service_fee?: string | null;
-  /** Imbalan jasa yang dibaca AI tetapi tidak cocok dengan PPN tercetak, sehingga tidak dipakai. */
+  /** Imbalan jasa yang dibaca AI tetapi belum pasti benar: petunjuk untuk PIC, tidak dipakai otomatis. */
   service_fee_unverified?: string | null;
-  vat_printed?: string | null;
+  /** Pengaturan lampiran bukti ini di voucher (Tahap 20). */
+  attachment?: { show?: boolean; per_page?: number | null; rotate?: number; pages?: number[] | null; order?: number | null } | null;
   /** NPWP vendor menurut data referensi: null = vendor belum terdaftar. */
   npwp_known?: boolean | null;
   /** true = invoice ini belum terbaca AI (dimatikan/bermasalah), datanya diisi PIC secara manual. */
   manual?: boolean;
 }
 
-/** Satu baris rincian; pph/vat/kind diatur di panel pajak. */
+/** Satu baris rincian; pph diatur di panel pajak. */
 export interface FileLine {
   description: string | null; qty: string | null; unit_price: string | null; subtotal: string | null;
   /** Jenis PPh baris ini (mode PPh per baris). */
   pph?: string | null;
-  /** false = baris tidak kena PPN. */
-  vat?: boolean | null;
-  /** Koreksi PIC atas tebakan sistem: baris barang/jasa atau baris PPN. */
-  kind?: "item" | "vat" | null;
 }
 
 export interface LineSuggestion { code: string; reason: string; source: "ai" | "aturan" }
 
-/** excluded = harga belum termasuk PPN (ditambahkan); "PPN terpisah" lama dibaca sebagai excluded. */
-export type VatMode = "excluded" | "included" | "none";
-export interface VatSetting { mode: VatMode; rate: string; show: boolean; /** PPN diisi manual (hitung otomatis mati). */ amount?: string | null }
+/** Cara hitung PPh (Tahap 20; Tahap 21: satu untuk seluruh voucher): deduct = jumlah bukti − PPh; add = + PPh. */
+export type TaxMethod = "deduct" | "add";
 
-export interface TaxGroup { code: string; name: string; rate: string; base: string; amount: string; lines: number[] }
+export interface TaxGroup { code: string; name: string; rate: string; base: string; amount: string; lines: number[]; manual?: boolean }
 
 export interface TaxChoice {
   /** "invoice": satu jenis PPh untuk seluruh invoice; "line": PPh dipilih per baris (lihat groups). */
@@ -157,9 +154,13 @@ export interface TaxChoice {
   code: string; name: string; npwp: boolean; rate?: string; base?: string | null; base_auto?: boolean; amount: string;
   source: "ai" | "aturan" | "pic";
   groups?: TaxGroup[];
-  vat?: VatSetting;
-  /** false = DPP, PPN, dan potongan PPh diisi manual oleh PIC (hitung otomatis dimatikan). */
+  method?: TaxMethod;
+  /** false = DPP dan PPh diisi manual oleh PIC (hitung otomatis dimatikan). */
   calc?: boolean;
+  /** Tahap 21: DPP dari imbalan jasa yang dibaca AI (belum pasti), perlu dicocokkan dengan invoice. */
+  base_check?: boolean;
+  /** Tahap 21: nominal PPh diubah dari tabel voucher. */
+  from_table?: boolean;
 }
 
 export interface TaxRate {
@@ -167,10 +168,34 @@ export interface TaxRate {
   is_active: boolean; needs_confirmation: boolean; updated_at: string | null;
 }
 
+/** tax_total = PPh yang dipotong; added_total = PPh yang ditambahkan; extra_total = baris tambahan PIC (Tahap 21);
+ *  net = gross − tax_total + added_total + extra_total. */
 export interface TaxSummary {
-  gross: string | null; tax_total: string; net: string | null;
-  lines: { invoice_no: string | null; name: string; rate: string; npwp: boolean; base: string; amount: string; detail?: string | null }[];
-  vat?: { invoice_no: string | null; mode: VatMode; rate: string; amount: string; show: boolean; warning: string | null }[];
+  gross: string | null; tax_total: string; added_total?: string; extra_total?: string; net: string | null;
+  lines: { invoice_no: string | null; name: string; rate: string; npwp: boolean; base: string; amount: string; detail?: string | null; method?: TaxMethod }[];
+}
+
+/** Satu baris tabel voucher setelah diatur PIC (Tahap 20). Tahap 21: jumlah baris bukti/PPh bisa diubah (ditulis ke data
+ *  bukti dan pajaknya); `extra` = baris tambahan PIC (mis. Biaya Admin) dengan jumlahnya sendiri. */
+export interface VoucherTableRow {
+  key: string | null; keys: string[]; text: string; default_text?: string | null; amount: string | null;
+  cut: boolean; source: string; tax: boolean; note: boolean; merged?: boolean; extra?: boolean;
+  /** Baris bawaan penyusun (untuk gabung/pisah di layar). */
+  parts?: { key: string; text: string; amount: string | null; source: string }[];
+}
+
+/** Pengaturan lampiran satu bukti (Tahap 20). */
+export interface AttachmentSetting {
+  position: number; name: string; page_count: number; show: boolean; pages: number[] | null; rotate: number; order: number | null;
+}
+
+/** Lampiran seluruh voucher (Tahap 21): satu tata letak, halaman sama sekali saja, isi tiap lembar untuk pratinjau. */
+export interface AttachmentInfo {
+  per_page: number; choice: number | null; recommended: number; reason: string; dedupe: boolean;
+  /** Kelompok bukti yang memakai halaman yang sama, mis. [[1, 2, 3]]. */
+  duplicates: number[][];
+  items: AttachmentSetting[];
+  sheets: { positions: number[]; page: number; page_count: number }[][];
 }
 
 export interface DocumentDetail extends DocumentSummary {
@@ -186,6 +211,9 @@ export interface DocumentDetail extends DocumentSummary {
   classification?: Classification | null;
   account_check?: AccountCheck | null;
   tax_summary?: TaxSummary | null;
+  /** Tabel voucher seperti dicetak; custom = sudah diatur PIC. */
+  voucher_rows?: VoucherTableRow[];
+  voucher_rows_custom?: boolean;
   /** Isi manual: AI dimatikan atau gagal membaca sebagian/semua invoice. */
   ai_manual?: { status: "off" | "failed"; files: string[]; message: string } | null;
   ai_enabled?: boolean;
@@ -322,6 +350,10 @@ export interface VoucherRow {
   total: string | null;
   gross?: string | null;
   tax_total?: string;
+  /** PPh yang ditambahkan ke jumlah bukti (Tahap 20). */
+  added_total?: string;
+  /** Baris tambahan PIC di tabel voucher (Tahap 21). */
+  extra_total?: string;
   status: DocStatus;
   approved_by: string;
   /** PIC Klien pengaju (pengunggah, atau PIC yang diwakili Intake Support). */

@@ -10,7 +10,7 @@ Dokumen acuan lain: [BRD v3.0](../readme/BRD_AMIGA_Robot_Admin_v3.0.pdf) · [PRD
 - Saat tugas selesai: centang, isi kolom commit, perbarui ringkasan progres, lalu commit dan push.
 - Nomor `#1`–`#12` merujuk ke nomor masukan owner di dokumen ringkasan.
 
-_Terakhir diperbarui: 27 Okt 2026_
+_Terakhir diperbarui: 6 Nov 2026_
 
 ---
 
@@ -25,7 +25,7 @@ _Terakhir diperbarui: 27 Okt 2026_
 | 5 | Konfirmasi tarif pajak | Kecil | 1/2 | ❓ PPh 26 |
 | 6 | Feedback owner 19–20 Okt (kop voucher, PPN, tabel voucher) | Sedang | 4/4 | ✅ |
 | 7 | Pertanyaan terbuka ke owner | — | 0/4 | ❓ |
-| 8 | Dokumen & rilis (BRD, PRD, BPMN, buku panduan, deploy) | Sedang | 3/7 | ⏳ |
+| 8 | Dokumen & rilis (BRD, PRD, BPMN, buku panduan, deploy) | Sedang | 3/8 | ⏳ |
 | 9 | Feedback owner 20 Okt (PPN per invoice, PPh per baris, navigasi cepat layar tinjau) | Besar | 8/8 | ✅ |
 | 10 | Mengurangi ketergantungan AI: isi manual, subtotal otomatis, beberapa vendor per voucher, pintasan rekening vendor | Besar | 6/6 | ✅ |
 | 11 | Format voucher mengikuti contoh owner (No. 1702 & 1944): kop data, kolom tabel, satu baris per invoice, kotak Diketahui oleh | Besar | 0/9 | ⏳ (4 perlu konfirmasi) |
@@ -37,6 +37,8 @@ _Terakhir diperbarui: 27 Okt 2026_
 | 17 | Perbaikan Multi-Invoice DSS, Deteksi Total Gambar, & Otomatisasi Pajak | Sedang | 7/7 | ✅ |
 | 18 | Sorting Tabel Riwayat & Akurasi Deteksi Pajak AI (Kontrak Jasa DSS & Eliminasi Kode Driver) | Sedang | 7/7 | ✅ |
 | 19 | Feedback tim 24 Okt: saran PPN + PPh otomatis masuk voucher, langkah pajak di bot Telegram, tutorial di dalam aplikasi, dokumentasi | Besar | 5/5 | ✅ |
+| 20 | Feedback 6 Nov: layar pengisian ala Accurate (layar penuh, pop up bukti, penanda kelengkapan), PPN dihapus, PPh dikurangi/ditambahkan per bukti, tabel dan lampiran voucher bisa diatur | Besar | 11/12 | 🔄 sisa reset data di database lokal (T20.11); belum di-commit |
+| 21 | Review Tahap 20 (6 Nov): tabel voucher bebas diubah (uraian PPh, baris tambahan, nominal PPh), sorot baris bukti aktif, unggah bukti tambahan di draf, dialog di dalam aplikasi, perbaikan Terapkan saran sistem, cara hitung PPh per voucher, tata letak lampiran global 1–10, lampiran ganda cukup sekali | Besar | 12/12 | ✅ belum di-commit |
 
 ---
 
@@ -123,6 +125,293 @@ _Terakhir diperbarui: 27 Okt 2026_
 | T8.3 | Perbarui PRD (v3.1): FR baru Tahap 1–6, 9, dan 10 (isi manual saat AI bermasalah, VENDOR_MISMATCH jadi peringatan, cek rekening per invoice); FR-5.2 (teks batas otorisasi) dicabut owner; batas 5 halaman per file dihapus (T12.1); rekening tidak wajib (T13.1) | [ ] | |
 | T8.4 | Perbarui SOP (`docs/sop.md`) untuk alur draf dan pajak (termasuk PPN dan PPh per baris, Tahap 9), isi manual saat AI bermasalah, dan konfirmasi beberapa vendor (Tahap 10), lalu jalankan `POST /reindex` | [ ] | Asisten AI menjawab dari SOP |
 | T8.5 | Deploy ulang ke EC2 (`git pull` lalu skrip deploy) | [ ] | Skrip deploy disimpan lokal (diabaikan git) |
+| T8.8 | Perbarui BRD/PRD/SOP/User Guide untuk Tahap 20: PPN dihapus, PPh dipotong/ditambahkan per bukti, tabel voucher dan lampiran diatur PIC, layar pengisian bertab (layar penuh, pop up bukti, penanda kelengkapan); jalankan `POST /reindex` setelah SOP diubah | [ ] | Dari T20.12 |
+
+## Tahap 20 — Feedback 6 Nov 2026: layar pengisian ala Accurate, PPN dihapus, PPh ditambahkan, tabel & lampiran voucher bisa diatur
+
+Status: **dieksekusi 6 Nov 2026 (belum di-commit).** Sisa: reset data transaksi di database lokal (T20.11); pembaruan dokumen dicatat sebagai T8.8. Wireframe: https://claude.ai/artifact/8gsgA1WsE3eSRVJ4VnPrV6 (8 papan).
+
+### 20.A Pemahaman permintaan
+
+1. **Layar pengisian ala Accurate** (PIC dan Reviewer): form bertab, grid rincian, footer total dan tombol yang selalu terlihat. Ada **mode layar penuh**; bukti tampil sebagai **pop up** mengambang (geser, ubah ukuran, perkecil, zoom, putar) atau di **jendela terpisah** untuk monitor kedua. Reviewer memakai kerangka yang sama, baca saja.
+2. **PPN dihapus total**: tidak ada deteksi, saran, pengaturan, perhitungan, maupun baris PPN. Bila PPN tercetak di bukti, PPN cukup ikut menjadi total bukti itu. Kesalahan isi bukti adalah urusan bukti, bukan aplikasi.
+3. **Cara hitung PPh per bukti**: *dikurangi* (jumlah bukti − PPh, perilaku sekarang) atau *ditambahkan* (jumlah bukti + PPh, hitungan sederhana: PPh = tarif × DPP). Dipilih dan dicek per bukti, bisa diubah selama draf. Ada tombol **Terapkan saran sistem** per bukti dan untuk semua bukti.
+4. **Tabel voucher bisa diubah PIC**: uraian, urutan, gabung/pisah baris, baris keterangan tanpa jumlah. Jumlah dan baris PPh dikunci dari bukti supaya total selalu benar.
+5. **Lampiran voucher bisa diatur**: tiap bukti bisa ditampilkan/disembunyikan, pilih halaman, urutan, putar.
+6. **Tata letak lampiran per bukti** (penting untuk struk kecil reimburse): 1/2/4/6/8 per halaman, dengan saran sistem berdasarkan bentuk dan ukuran bukti.
+7. Usulan yang disetujui: U1 total dihitung ulang saat mengetik, U2 penanda kelengkapan yang jelas (prioritas), U3 pintasan keyboard, U4 zoom dan putar bukti.
+
+### 20.B Library
+
+**Tidak ada library baru.**
+
+| Kebutuhan | Dipakai |
+| --- | --- |
+| Ikon | `lucide-react` (sudah ada) |
+| Pratinjau bukti | `PdfFrame` (`components/ui.tsx`) dipakai ulang di pop up dan jendela terpisah |
+| Dialog, peringatan | `Modal`, `Alert` (`components/ui.tsx`) |
+| Lompat ke bagian/kekurangan | `SectionNav`, `Anchor`, `jumpTo` (`components/SectionNav.tsx`) |
+| Panel pajak | `TaxPanel.tsx` (dirampingkan) |
+| Pop up geser + ubah ukuran | Pointer Events + CSS bawaan, komponen baru `components/FloatingPreview.tsx` |
+| Geser urutan baris/lampiran | HTML5 drag-and-drop bawaan + tombol ↑↓ (cadangan keyboard) |
+| Jendela terpisah | `window.open` + `BroadcastChannel` bawaan |
+| PDF lampiran (backend) | `fpdf2` dan `pypdf` yang sudah dipakai `voucher_attachments.py` |
+| Ukuran bukti untuk saran tata letak | `pypdf` (ukuran halaman) dan `Pillow` (gambar), keduanya sudah terpasang |
+| Test | `pytest`, `cypress`, `tsc --noEmit` |
+
+### 20.C Langkah perubahan
+
+Urutan: 2 → 3 → 4/5/6 (backend) → 1 dan U1–U4 (frontend), supaya tampilan dibangun di atas data yang sudah final.
+
+**PPN dihapus (2)**
+- `tax_service.py`: hapus `VAT_LINE`, `is_vat_line`, `line_is_vat`, `vat_settings`, `suggest_vat`, `vat_breakdown`, `total_dpp`, `printed_vat`, `VatLine`, `Summary.vat`, bagian PPN di `summary()`/`label()`/`groups()`. DPP = subtotal baris (atau total bukti bila tanpa rincian). Saran PPh 23 imbalan jasa DSS yang bergantung pada PPN ikut hilang; PIC mengatur DPP lewat PPh per baris.
+- `extraction_service.py` dan `invoice_split.py`: AI tidak lagi diminta membaca PPN (`vat_printed`, `fee_matches_vat`, label "Jumlah PPN").
+- `voucher_service.py`: hapus pembagian PPN dan teks "(termasuk PPN)".
+- `routers/documents.py`, `schemas.py`, `types.ts`: hapus field `vat`; payload lama yang masih mengirim `vat` diabaikan.
+- `telegram_bot.py`: hapus langkah PPN.
+- `TaxPanel.tsx`, `DocumentPage.tsx`: hapus semua kontrol dan teks PPN.
+
+**PPh ditambahkan, per bukti (3)**
+- Disimpan di `files.data.tax.method` (`deduct` bawaan | `add`), **tanpa migrasi**.
+- `tax_service.Summary`: total dibayar = Σ per bukti (jumlah − PPh atau jumlah + PPh). Cek per bukti: pajak dipilih dan cara hitung terisi.
+- `voucher_service.py`: baris PPh "(x)" bila dikurangi, "PPh 23 ditanggung perusahaan (2% × DPP)" tanpa kurung bila ditambahkan.
+- Endpoint baru `POST /documents/{id}/files/{pos}/tax/apply-suggestion` (tombol Terapkan saran sistem per bukti, cara hitung tetap, tercatat di audit). Untuk semua bukti dipakai endpoint lama `POST /documents/{id}/tax/apply-all` (menimpa pajak semua bukti; layar meminta konfirmasi bila ada bukti yang sudah diatur).
+- Telegram: pilihan cara hitung lewat tombol saat mengatur pajak.
+
+**Tabel voucher bisa diubah (4)**
+- Migrasi alembic: kolom `documents.voucher_rows` (JSONB, null = bawaan).
+- `voucher_service.default_rows(doc)` menyusun baris bawaan (sumber: bukti/pajak, kunci `file:1`, `tax:1`); `apply_overrides()` menerapkan uraian, urutan, gabungan, dan baris keterangan. Jumlah selalu diambil ulang dari bukti; bila bukti berubah, override yang tidak cocok dibuang dengan pemberitahuan.
+- Endpoint `PUT/DELETE /documents/{id}/voucher-rows` (hanya PIC saat DRAFT/EXCEPTION).
+- Frontend: tab "Tabel voucher" dengan pratinjau langsung.
+
+**Lampiran bisa diatur (5, 6)**
+- Disimpan di `files.data.attachment`: `{show, pages, per_page, rotate, order}`, tanpa migrasi.
+- `voucher_attachments.py`: hormati `show`/`pages`/`rotate`/`order`; `_grid()` mendukung 1, 2, 4, 6, 8 per halaman; bukti dengan tata letak sama digabung dalam satu halaman.
+- `recommend_layout(file)`: invoice/A4 → 1; struk sempit-tinggi → 4 atau 6; struk sangat kecil (tol, parkir) → 6 atau 8; dipilih jumlah terbanyak yang masih menjaga perkiraan ukuran huruf ≥ 7 pt.
+- Endpoint `PUT /documents/{id}/files/{pos}/attachment` dan `POST /documents/{id}/attachments/recommend`.
+- Frontend: tab "Lampiran" dengan pilihan tata letak bergambar dan pratinjau halaman A4.
+
+**Layar pengisian (1, U1–U4)**
+- `DocumentPage.tsx`: header form, tab bukti dengan penanda kelengkapan, tab bagian (Data & rincian · Pajak · Tabel voucher · Lampiran · Penanda tangan & opsi · Info & kendala), grid rincian (Enter pindah sel, Enter di baris terakhir menambah baris), footer lengket dengan total live (U1).
+- `components/Completeness.tsx` (baru, U2): satu fungsi `checkFile(file)` → daftar kekurangan; dipakai tab bukti, titik merah tab bagian, garis merah kolom, tombol "N hal belum lengkap", dan daftar "Perbaiki →".
+- Mode layar penuh: `.shell.focus-mode` di `Layout.tsx`, disimpan di `localStorage`.
+- `components/FloatingPreview.tsx` (baru): pop up, zoom, pas lebar, putar (U4), perkecil jadi kapsul. Route baru `/dokumen/:id/bukti` untuk jendela terpisah.
+- Pintasan (U3): `Ctrl+S` simpan, `Alt+←/→` pindah bukti, `F2` tampilkan/sembunyikan pratinjau, `Esc` keluar layar penuh. Dipasang hanya di halaman ini.
+- Reviewer: kerangka sama, baca saja; tab bukti menandai "sudah dilihat"; footer Setujui/Kembalikan.
+
+**Data trial (Q7)**: transaksi lama di-reset dengan `backend/scripts/reset_transactions.py` saat eksekusi (data referensi dan akun tetap).
+
+### 20.D Test singkat
+
+| Bagian | Test | Jenis |
+| --- | --- | --- |
+| 2 | Bukti dengan baris "PPN 11%": total bukti dipakai apa adanya, tidak ada key `vat` di ringkasan | pytest |
+| 2 | Voucher tidak memuat kata "PPN" atau "(termasuk PPN)" dari sistem | pytest |
+| 2 | Payload pajak dengan `vat` lama tetap 200 | pytest |
+| 3 | 10.000.000, PPh 23 2%: `deduct` → 9.800.000; `add` → 10.200.000 | pytest |
+| 3 | Dua bukti beda cara hitung dalam satu voucher: total = Σ per bukti | pytest |
+| 3 | Terapkan saran sistem satu bukti: cara hitung tetap, tercatat di riwayat, 409 setelah diajukan | pytest |
+| 4 | Ubah uraian/urutan/gabung: total tabel tetap = total dibayar; jumlah tidak bisa diubah lewat API | pytest |
+| 4 | Bukti dihapus setelah override: override bukti itu dibuang, tidak error | pytest |
+| 5 | `show=false` → halaman lampiran berkurang | pytest |
+| 6 | `recommend_layout`: invoice A4 → 1, struk tol → 6/8; `_grid(6)` = 3×2 | pytest |
+| 1 | Layar penuh: sidebar hilang, Esc kembali, diingat setelah reload | cypress |
+| 1 | Pop up berganti saat tab Bukti 2 diklik; diperkecil jadi kapsul; F2 | cypress |
+| U2 | Bukti tanpa uraian: tab bertitik merah, tombol Ajukan menyebut jumlah kekurangan, "Perbaiki" fokus ke kolom | cypress |
+| U1 | Ubah total: footer berubah sebelum simpan | cypress |
+| 1 | Reviewer: input tidak bisa diedit, footer Setujui/Kembalikan | cypress |
+| semua | `npm run typecheck`, `npm run build`, seluruh `pytest` | lokal |
+
+### 20.E Jawaban open questions (6 Nov)
+
+| ID | Jawaban |
+| --- | --- |
+| Q1 | Tidak perlu dikenali. PPN tidak masuk baris voucher; bila ada di bukti, ikut total bukti |
+| Q2 | Tidak perlu, sama dengan Q1 |
+| Q3 | Hitung sederhana, dicek per bukti |
+| Q4 | Per bukti, bisa diubah di draf, plus tombol Terapkan saran sistem |
+| Q5 | Pop up dan jendela terpisah, keduanya |
+| Q6 | Reviewer ikut kerangka yang sama |
+| Q7 | Status masih trial: data transaksi lama di-reset |
+| U1–U4 | Disetujui; U2 prioritas |
+
+### 20.F Tugas
+
+| ID | Tugas | Status | Commit |
+| --- | --- | --- | --- |
+| T20.1 | Backend: PPN dihapus dari pajak, ekstraksi AI, pemisahan invoice, voucher, label | [x] | belum di-commit |
+| T20.2 | Bot Telegram: langkah PPN dihapus, pilihan cara hitung PPh | [x] | belum di-commit |
+| T20.3 | Backend: cara hitung PPh per bukti (`deduct`/`add`), total, voucher PDF, audit | [x] | belum di-commit |
+| T20.4 | Backend: Terapkan saran sistem per bukti dan semua bukti | [x] | belum di-commit |
+| T20.5 | Backend: tabel voucher bisa diubah (`voucher_rows`, migrasi, endpoint) | [x] | belum di-commit |
+| T20.6 | Backend: lampiran tampil/sembunyi, halaman, urutan, putar, tata letak 1–8 + saran | [x] | belum di-commit |
+| T20.7 | Frontend: kerangka form ala Accurate (tab, grid, footer live) untuk PIC & Reviewer | [x] | belum di-commit |
+| T20.8 | Frontend: penanda kelengkapan (U2) dan pintasan keyboard (U3) | [x] | belum di-commit |
+| T20.9 | Frontend: layar penuh, pop up (zoom/putar, U4), jendela terpisah | [x] | belum di-commit |
+| T20.10 | Frontend: panel pajak tanpa PPN + cara hitung PPh; tab Tabel voucher; tab Lampiran | [x] | belum di-commit |
+| T20.11 | Reset data transaksi trial; test backend & cypress; typecheck & build | 🔄 pytest 479 lulus (18 test integrasi Bedrock butuh kredensial AWS), typecheck & build lulus, dicek di browser (Playwright). Cypress belum dijalankan (binary belum terpasang). Reset data: jalankan di laptop, database lokal | — |
+| T20.12 | Catat ke Tahap 8: BRD/PRD/SOP/User Guide perlu diperbarui | [x] dicatat sebagai T8.8 | belum di-commit |
+
+### 20.G Catatan eksekusi
+
+- **Backend**: `tax_service` tanpa PPN (DPP = subtotal baris atau total bukti), `method` per bukti; `Summary.added_total`; `voucher_service.default_rows`/`validate_layout`/`apply_layout` (kunci baris `f{pos}:l{i}`, `f{pos}:t`, `f{pos}:pph`); migrasi `d4f1a7c3e920` kolom `documents.voucher_rows`; `voucher_attachments` per bukti (`recommend`, grid 1/2/4/6/8). Imbalan jasa yang dibaca AI kini selalu `service_fee_unverified` (petunjuk untuk PIC, tidak dipakai otomatis) karena pencocokan dengan PPN dihapus.
+- **Endpoint baru**: `POST .../files/{pos}/tax/apply-suggestion`, `PUT/DELETE .../voucher-rows`, `GET .../attachments`, `PUT .../files/{pos}/attachment`, `POST .../attachments/recommend`.
+- **Bot Telegram**: teks PPN dihapus; tombol "➖ PPh dipotong / ➕ PPh ditambahkan" di menu pajak per bukti; ringkasan menampilkan PPh ditambahkan.
+- **Frontend**: `components/Completeness.tsx`, `FloatingPreview.tsx` (pop up + `ProofViewer` zoom/putar), `VoucherRowsEditor.tsx`, `AttachmentsEditor.tsx`, `pages/ProofWindow.tsx` (route `/dokumen/:id/bukti`, `BroadcastChannel`); `DocumentPage` memakai kerangka bertab untuk PIC dan Reviewer, tampilan lama tetap dipakai selama AI membaca. Layar penuh memakai kelas `body.focus-mode` (tanpa mengubah `Layout.tsx`). CSV Tabel Voucher mendapat kolom "PPh Ditambahkan".
+- **Test baru**: `tests/test_tahap20.py` (9 test) dan tombol cara hitung di `test_telegram_upload.py`.
+- **Setelah tarik kode**: `cd backend && .venv/bin/alembic upgrade head`, lalu reset data trial `.venv/bin/python scripts/reset_transactions.py --yes`.
+
+## Tahap 21 — Review Tahap 20 (6 Nov 2026): tabel voucher bebas diubah, unggah bukti di draf, PPh per voucher, lampiran global
+
+Status: **selesai dieksekusi 6 Nov 2026, belum di-commit (menunggu review Naufal).** Jawaban open questions ada di 21.E, catatan eksekusi di 21.H. Dibangun di atas Tahap 20 yang belum di-commit. Referensi: voucher buatan tim `1702` (DSS, PPh 23 dipotong) dan `046-11-2026` (ORIX, PPh 21 ditambahkan + Biaya Admin), serta `samples/test_case_amiga/test_voucher bayar dss.pdf`.
+
+### 21.A Pemahaman permintaan
+
+1. **Uraian baris PPh bisa diubah.** Di tab Tabel voucher, semua uraian (termasuk baris PPh) bisa diedit, bukan hanya baris barang/jasa.
+2. **Sorot baris bukti aktif.** Saat tab Bukti N dipilih, baris tabel voucher yang berasal dari bukti N (barang/jasa dan PPh-nya) diberi warna, supaya mudah diperiksa per bukti (kasus DSS: 6 bukti, 12 baris).
+3. **Tabel voucher bisa ditambah dan nominalnya diubah.** PIC bisa menambah baris biaya lain (mis. Biaya Admin Rp 5.000 seperti voucher ORIX) dengan uraian dan jumlah sendiri. Bila nominal PPh belum sesuai, PIC bisa mengganti nominal PPh langsung di tabel voucher.
+4. **Unggah bukti tambahan di draf.** PIC bisa menambah file bukti baru setelah draf jadi, tanpa membuat pengajuan baru.
+5. **Dialog di dalam aplikasi.** Semua pop up konfirmasi bawaan browser (`confirm()`, mis. "Perubahan pada bukti ini belum disimpan") diganti dialog bergaya aplikasi.
+6. **Perbaiki "Terapkan saran sistem" untuk pajak.** Tombol per bukti dan untuk semua bukti harus benar-benar memasang PPh (kasus DSS).
+7. **Cara hitung PPh berlaku untuk satu voucher.** Dipilih di form pengajuan (Unggah), bisa diubah di draf, dan berlaku untuk semua bukti: dikurangi atau ditambahkan. Tidak lagi per bukti.
+8. **Tata letak lampiran satu untuk seluruh voucher.** Pilihan 1, 2, 4, 6, 8, 10 per lembar (tidak per bukti), tetap dengan saran sistem.
+9. **Lampiran yang sama cukup sekali.** Bila beberapa bukti berasal dari halaman yang sama (contoh `test_voucher bayar dss.pdf`: 1 halaman berisi 6 tagihan → 6 bukti → halaman yang sama tercetak 6 kali), ada opsi untuk melampirkannya satu kali saja.
+10. **Contoh voucher tim sebagai acuan perbaikan.** Usulan dari contoh itu ada di 21.F.
+
+### 21.B Penyebab (perbaikan) dan library (fitur)
+
+**Penyebab masalah**
+
+| No | Penyebab |
+| --- | --- |
+| 1 | Disengaja di Tahap 20: `VoucherRowsEditor.tsx` hanya menampilkan kolom isian bila `!e.tax`, jadi baris PPh tampil sebagai teks. Backend (`validate_layout`) sebenarnya sudah menerima uraian untuk kunci `f{pos}:pph`. |
+| 5 | `DocumentPage.tsx` (7 tempat), `VoucherRowsEditor.tsx` (1), dan `ClientLogo.tsx` (1) memakai `window.confirm()` bawaan browser. Komponen `Modal` di `components/ui.tsx` sudah ada, tetapi belum ada versi konfirmasinya. Catatan: peringatan saat menutup tab atau reload (`beforeunload`) tetap dialog browser, karena browser tidak mengizinkan dialog buatan sendiri di situ. |
+| 6 | **Dugaan kuat, dibuktikan dulu dengan test sebelum diperbaiki.** Sejak PPN dihapus (Tahap 20), imbalan jasa DSS yang dibaca AI selalu disimpan sebagai `service_fee_unverified` (dulu dipastikan lewat kecocokan dengan PPN). `prefill_tax()` (`document_processing.py:199`) melewati bukti seperti itu (`unsure_fee`), sehingga tombol per bukti mengembalikan pajak lama tanpa perubahan atau galat 422, dan tombol semua bukti selesai tanpa memasang apa pun. Pesannya tetap "berhasil", jadi tampak tidak berfungsi. |
+| 9 | `voucher_attachments.units()` mengambil halaman per bukti dari rentang halamannya. Bila beberapa bukti menunjuk halaman yang sama dari unggahan yang sama (atau file yang sama diunggah dua kali), halaman itu ditempel berulang. |
+
+**Library: tidak ada library baru.**
+
+| Kebutuhan | Dipakai |
+| --- | --- |
+| Dialog konfirmasi | `Modal` (`components/ui.tsx`), dibungkus komponen baru `components/ConfirmDialog.tsx` (`useConfirm()` mengembalikan Promise) |
+| Unggah file di draf | `<input type="file">` dan pola dropzone dari `pages/Upload.tsx`; backend `file_conversion.to_pdf`, `_count_pdf_pages`, `storage`, `process_document(retry_manual=True)` yang sudah ada |
+| Sorot baris | CSS dan kunci baris `f{pos}:…` yang sudah ada |
+| Lampiran ganda | `hashlib` (bawaan Python) untuk sidik file unggahan; `pypdf` yang sudah dipakai |
+| Ikon | `lucide-react` (sudah ada) |
+
+### 21.C Langkah perubahan
+
+Urutan: 6 (bug) → 7 → 3 → 1/2 → 8/9 → 4 → 5, supaya data pajak final sebelum tabel dan tampilan disentuh. Satu migrasi Alembic untuk 7 dan 8/9.
+
+**6. Terapkan saran sistem (perbaikan)**
+- Tulis test dulu dari sampel DSS sintetis (`scripts/make_dss_sample.py`): bukti dengan `service_fee_unverified` + saran PPH23 → `POST .../tax/apply-suggestion` dan `POST .../tax/apply-all` harus memasang pajak. Pastikan test gagal di kode sekarang.
+- `prefill_tax(..., force_apply=True)` (dipanggil hanya dari dua tombol itu): bila imbalan jasa belum pasti, saran tetap dipasang dengan DPP = imbalan jasa yang dibaca AI dan penanda `tax.base_check = true` (lihat Q21.6). Pengisian otomatis saat unggah (`auto_tax`) tetap melewatinya seperti sekarang.
+- `TaxPanel.tsx`: bila `base_check`, tampilkan peringatan "DPP diambil dari imbalan jasa yang dibaca AI, cocokkan dengan invoice".
+- Pesan hasil di frontend menyebut bukti mana yang terpasang dan mana yang tidak berubah, bukan selalu "berhasil".
+
+**7. Cara hitung PPh per voucher**
+- Migrasi: kolom `documents.pph_method` (`deduct`/`add`, bawaan `deduct`).
+- `POST /documents` (Unggah): field form `pph_method`. `pages/Upload.tsx`: pilihan "Cara hitung PPh: Dikurangi / Ditambahkan" di sebelah "Atur pajak otomatis".
+- Endpoint baru `PUT /documents/{id}/pph-method`: mengubah `pph_method` dan menyalin `method` ke pajak semua bukti, lalu nilai dibayar dihitung ulang dan dicatat di riwayat. `set_file_tax` dan `prefill_tax` memakai `doc.pph_method` (field `method` dari klien diabaikan). `tax.method` per bukti tetap disimpan sebagai salinan, jadi `summary()`, voucher PDF, dan CSV tidak perlu diubah.
+- `TaxPanel.tsx`: kartu cara hitung per bukti dihapus, diganti satu baris rumus baca saja. Tab Pajak mendapat pilihan cara hitung di bagian atas (berlaku untuk semua bukti, dengan konfirmasi).
+- Bot Telegram: tombol `tm:` per bukti diganti satu tombol "Cara hitung PPh (semua bukti)" di ringkasan (Q21.4).
+
+**3. Baris tambahan dan nominal PPh di tabel voucher**
+- `voucher_service.validate_layout`/`apply_layout`: jenis baris baru `{"extra": uraian, "amount": "5000"}` (jumlah boleh negatif untuk potongan lain, Q21.3), sumber "Ditambahkan PIC", ikut dihitung di total.
+- `tax_service.Summary`: `extra_total` dari `documents.voucher_rows`, sehingga `net` (total dibayar), `TotalsBar`, ringkasan bot, voucher PDF, dan CSV ikut benar tanpa jalur hitung kedua.
+- Nominal PPh: entri `{"keys": ["f1:pph"], "amount": "46000"}` dari tabel **disimpan ke pajak bukti itu** sebagai nominal manual (`calc=false`, `amount`; mode per baris: `groups[i].amount` + `manual=true`), dengan catatan riwayat "PPh bukti 1 diubah dari tabel voucher". Tab Pajak, total, dan Reviewer memakai angka yang sama (Q21.2).
+- Jumlah baris barang/jasa tetap terkunci dan diubah dari tab Data (Q21.1).
+- `VoucherRowsEditor.tsx`: tombol "+ Baris biaya" (uraian + jumlah), kolom jumlah PPh bisa diedit (ikon pensil, terkunci kembali bila dikembalikan ke hitung otomatis), penanda "diubah PIC". Tampilan Reviewer menampilkan penanda yang sama.
+
+**1. Semua uraian bisa diubah**
+- `VoucherRowsEditor.tsx`: syarat `!e.tax` dihapus, jadi baris PPh juga punya kolom isian. "Kembalikan uraian bawaan" per baris (ikon ↺) bila uraian sudah diubah.
+
+**2. Sorot baris bukti aktif**
+- `VoucherRowsEditor` menerima `activePos`. Baris yang salah satu kuncinya berawalan `f{activePos}:` mendapat kelas `vrow-active` (latar teal muda + garis kiri), juga di pratinjau kertas. Saat bukti berganti, baris pertama yang disorot digulir ke tampilan. Baris gabungan dari beberapa bukti ikut disorot bila salah satunya bukti aktif.
+
+**8 & 9. Lampiran: tata letak global dan halaman ganda**
+- Migrasi: kolom `documents.attachment_settings` (JSONB: `per_page` 1/2/4/6/8/10 atau kosong = saran sistem, `dedupe` bawaan `true`).
+- `voucher_attachments.py`: `LAYOUTS` + 10, `GRIDS[10] = (2, 5)`; `recommend()` dihitung untuk seluruh voucher (ada invoice vendor → 1, semua struk → 4/6/8/10 menurut bentuk); `sheets()` memakai satu tata letak. `per_page` per bukti diabaikan (tidak dihapus dari data).
+- Halaman ganda: kunci halaman = (sidik SHA-256 file unggahan, nomor halaman). Bila `dedupe`, halaman yang sudah ditempel dilewati dan keterangannya digabung, mis. "Bukti 1–6: test_voucher bayar dss".
+- Endpoint: `PUT /documents/{id}/attachments/settings` (`per_page`, `dedupe`); `POST .../attachments/recommend` mengosongkan `per_page`. `GET .../attachments` menambah `layout`, `recommended`, `reason`, dan daftar `duplicates`.
+- `AttachmentsEditor.tsx`: pemilih tata letak pindah ke atas (satu untuk semua, ikon 1–10), sakelar "Lampirkan halaman yang sama satu kali saja" beserta keterangan bukti mana yang sama. Per bukti tinggal Tampilkan, Halaman, Putar, Urutan. Pratinjau lembar mengikuti.
+
+**4. Unggah bukti tambahan di draf**
+- Endpoint baru `POST /documents/{id}/uploads` (multipart `files[]`, `read_ai`). Validasi ukuran/format/halaman memakai helper yang dipisahkan dari loop di `upload_document` (dipakai berdua, perilaku unggah lama tidak berubah). Batas jumlah bukti per voucher tetap berlaku.
+- Tiap file disimpan sebagai `DocumentFile` baru di akhir urutan. `read_ai` → `process_document(retry_manual=True)` hanya membaca bukti baru (data bukti lain tetap); tanpa AI → isi manual.
+- Frontend: tab "+ Bukti" di baris tab bukti membuka dialog (`Modal`) dengan dua pilihan: "Unggah file baru" (seret atau pilih file, centang "Baca dengan AI") dan "Ambil dari halaman PDF yang sudah ada" (alur `add_file` yang sudah ada dipindah ke sini).
+
+**5. Dialog di dalam aplikasi**
+- `components/ConfirmDialog.tsx`: `useConfirm()` → `ask({ title, body, okLabel, danger })` mengembalikan `Promise<boolean>`; Enter = OK, Esc = batal, fokus awal di tombol aman.
+- Ganti 8 `confirm()` di `DocumentPage.tsx` dan `VoucherRowsEditor.tsx`; `ClientLogo.tsx` menunggu Q21.7.
+
+### 21.D Test singkat
+
+| No | Test | Jenis |
+| --- | --- | --- |
+| 6 | Bukti DSS dengan imbalan jasa belum pasti: apply-suggestion dan apply-all memasang PPH23 DPP = imbalan jasa, `base_check=true`; unggah dengan `auto_tax` tetap tidak memasang | pytest |
+| 7 | `pph_method=add` saat unggah → semua bukti `add`; `PUT pph-method` mengubah semua bukti dan total; `method` dari klien di `PUT .../tax` diabaikan | pytest |
+| 3 | Baris tambahan Biaya Admin 5.000: total dibayar +5.000 di `tax_summary.net`, voucher PDF, dan CSV; uraian kosong / jumlah bukan angka → 422 | pytest |
+| 3 | Nominal PPh bukti 1 diubah dari tabel → pajak bukti 1 `calc=false` dengan nominal itu, tercatat di riwayat; jumlah baris barang lewat API → 422 | pytest |
+| 1 | Uraian `f1:pph` diubah → tercetak di voucher | pytest |
+| 8 | `per_page=10` → grid 2×5, 12 halaman = 2 lembar; voucher invoice + struk → saran 1 | pytest |
+| 9 | 6 bukti dari 1 halaman: `dedupe=true` → 1 halaman lampiran berketerangan "Bukti 1–6"; `dedupe=false` → 6 | pytest |
+| 4 | Unggah 1 file ke draf: bukti bertambah, data bukti lama tidak berubah, 409 setelah diajukan, batas jumlah bukti | pytest |
+| 2 | Klik tab Bukti 2: baris `f2:` bertanda `vrow-active`, baris lain tidak | Playwright |
+| 5 | Pindah bukti saat ada ubahan → dialog aplikasi muncul (bukan dialog browser); Batal tetap di bukti; Lanjut pindah | Playwright |
+| semua | `pytest` lengkap, `tsc --noEmit`, `vite build`, cek tampilan desktop dan HP 390px | lokal |
+
+### 21.E Open questions
+
+| ID | Pertanyaan | Saran saya |
+| --- | --- | --- |
+| Q21.1 | (3) Jumlah baris barang/jasa dari bukti boleh diubah di tabel voucher, atau hanya baris PPh dan baris tambahan? | Hanya PPh dan baris tambahan. Jumlah bukti diubah di tab Data, supaya voucher tetap cocok dengan bukti |
+| Q21.2 | (3) Nominal PPh yang diubah di tabel ikut mengubah pajak bukti itu (tab Pajak menunjukkan "nominal manual")? | Ya, satu sumber angka, jadi Reviewer dan total tidak bisa berbeda |
+| Q21.3 | (3) Baris tambahan boleh bernilai minus (mis. potongan lain), atau hanya tambahan biaya? | Boleh plus dan minus |
+| Q21.4 | (7) Di bot Telegram, cara hitung PPh jadi satu tombol di ringkasan voucher (bawaan: dikurangi)? | Ya |
+| Q21.5 | (8) 10 per lembar dibuat 2 kolom × 5 baris (cocok untuk bon tol/parkir)? | Ya |
+| Q21.6 | (6) Saat PIC menekan Terapkan saran sistem, DPP PPh 23 DSS memakai imbalan jasa yang dibaca AI (ditandai "cek ke invoice")? | Ya. Tanpa itu tombol tetap tidak bisa memasang PPh 23 DSS |
+| Q21.7 | (5) Konfirmasi hapus logo klien (`ClientLogo.tsx`, di luar draf) ikut diganti dialog aplikasi? | Ya, supaya seragam (1 baris perubahan) |
+| Q21.8 | (9) Opsi "lampirkan halaman yang sama satu kali" aktif sebagai bawaan? | Ya, bisa dimatikan per voucher |
+
+### 21.F Usulan dari contoh voucher tim
+
+| ID | Usulan | Alasan |
+| --- | --- | --- |
+| U21.1 | Uraian bawaan PPh ditambahkan mengikuti voucher ORIX: "PPh 21 - <uraian bukti>" (sekarang "PPh 21 ditanggung perusahaan (Rp … x 2,5%) …") | Sama dengan format yang tim pakai; format DSS untuk PPh dipotong sudah sama |
+| U21.2 | Tombol "Kelompokkan per jenis biaya": baris berpasangan bukti+PPh diurutkan per uraian serupa (DSS: semua Management Fee dulu, lalu Overtime Driver) | Voucher 1702 disusun seperti ini; sekarang harus digeser manual 12 baris |
+| U21.3 | Pilihan cepat baris tambahan: "Biaya Admin", "Biaya Transfer" | Muncul di voucher ORIX; mengurangi ketikan |
+| U21.4 | Sorotan bukti aktif juga di pratinjau lembar lampiran | Konsisten dengan poin 2, memudahkan cek halaman bukti |
+| U21.5 | Halaman melebar (timesheet DSS) otomatis diputar agar memenuhi lembar pada tata letak 1 per lembar | Contoh 1702 mencetak timesheet diputar; sekarang harus diputar per bukti |
+
+### 21.G Tugas
+
+| ID | Tugas | Status | Commit |
+| --- | --- | --- | --- |
+| T21.1 | Test + perbaikan Terapkan saran sistem (per bukti & semua bukti) | [x] | belum di-commit |
+| T21.2 | Migrasi `pph_method` + `attachment_settings` | [x] | belum di-commit |
+| T21.3 | Cara hitung PPh per voucher: Unggah, endpoint, panel pajak, bot Telegram | [x] | belum di-commit |
+| T21.4 | Tabel voucher: baris tambahan + `extra_total` di ringkasan | [x] | belum di-commit |
+| T21.5 | Tabel voucher: nominal PPh dari tabel → pajak bukti | [x] | belum di-commit |
+| T21.6 | Tabel voucher: semua uraian bisa diubah + sorot baris bukti aktif | [x] | belum di-commit |
+| T21.7 | Lampiran: tata letak global 1–10 + saran sistem | [x] | belum di-commit |
+| T21.8 | Lampiran: halaman sama dilampirkan sekali | [x] | belum di-commit |
+| T21.9 | Unggah bukti tambahan di draf (endpoint + dialog) | [x] | belum di-commit |
+| T21.10 | `ConfirmDialog` menggantikan `confirm()` | [x] | belum di-commit |
+| T21.11 | Usulan U21.x yang disetujui | [x] | belum di-commit |
+| T21.12 | Test lengkap, typecheck, build, cek tampilan; catat dokumen (T8.8) | [x] | belum di-commit |
+
+### 21.H Catatan eksekusi
+
+- **Migrasi** `e7b2c5d8f031` (setelah `d4f1a7c3e920`): kolom `documents.pph_method` (bawaan `deduct`; draf lama yang punya bukti `add` ikut menjadi `add`) dan `documents.attachment_settings` (`{per_page, dedupe}`).
+- **Penyebab Terapkan saran sistem gagal (poin 6)**: biaya jasa DSS yang dibaca AI berstatus belum terverifikasi sehingga `service_fee()` mengabaikannya dan saran jatuh ke "Tanpa PPh". Sekarang `fee_hint()` memakai biaya jasa itu sebagai DPP dan menandai pajak dengan `base_check` (peringatan "cocokkan DPP dengan invoice" di web dan bot) (Q21.6).
+- **Endpoint baru**: `PUT /documents/{id}/pph-method`, `POST /documents/{id}/uploads` (bukti tambahan di draf, opsi baca AI), `PUT /documents/{id}/attachments/settings`. `PUT /voucher-rows` menerima `amount` per baris dan baris `{extra, amount}` bertanda plus/minus; jumlah dari tabel ditulis balik ke data/pajak bukti (`tax.from_table`, `tax.overrides` untuk PPh per baris) (Q21.1–Q21.3).
+- **Ringkasan**: `net = bruto − PPh dipotong + PPh ditambahkan + baris tambahan` (`extra_total`); CSV Tabel Voucher mendapat kolom "Baris Tambahan".
+- **Bot Telegram**: tombol `pm:` (➖ PPh dikurangi / ➕ PPh ditambahkan) di ringkasan draf untuk semua bukti; tombol cara hitung per bukti dihapus (Q21.4).
+- **Lampiran**: satu tata letak untuk seluruh voucher (1, 2, 4, 6, 8, 10; 10 = 2×5 potret), saran dari bentuk semua halaman yang tampil. Halaman sama dilampirkan sekali, bawaan aktif (Q21.8). **Beda dari rencana**: identitas halaman memakai berkas unggahan + nomor halaman, bukan SHA-256 isi, karena dua PDF berbeda dengan isi identik (mis. bon terpisah yang kebetulan sama) tidak boleh digabung. Label sel memakai tanda hubung biasa ("Bukti 1-3") karena huruf en dash tidak ada di font PDF.
+- **Frontend**: `ConfirmDialog.tsx` (`askConfirm`) menggantikan semua `confirm()` termasuk hapus logo klien (Q21.7); `MethodPicker` di Unggah dan tab Pajak; dialog "+ Bukti" (berkas baru atau halaman dari PDF yang ada); pilihan cepat Biaya Admin / Biaya Transfer (U21.3); sorotan bukti aktif di tabel voucher dan pratinjau lampiran (U21.4).
+- **Test**: `tests/test_tahap21.py` (10 test); test lama yang mengunci perilaku lama disesuaikan (`base_check`, cara hitung per voucher, tombol bot). 489 test backend lulus (18 test integrasi Bedrock tidak dijalankan), `tsc` dan `vite build` lulus, alur UI dicek dengan Playwright (desktop dan lebar 390px, tanpa dialog bawaan browser). Cypress belum dijalankan.
+- **Setelah tarik kode**: `cd backend && .venv/bin/alembic upgrade head`.
 
 ---
 
@@ -161,3 +450,8 @@ _Terakhir diperbarui: 27 Okt 2026_
 | 26 Okt 2026 | T19.7 ditambahkan dan selesai: data asli owner dikeluarkan dari repo publik, contoh DSS sintetis |
 | 26 Okt 2026 | Riwayat git ditulis ulang (git filter-repo) untuk mengeluarkan dokumen asli owner dari repo publik; semua hash commit di file ini disesuaikan dengan riwayat baru. README: bagian Coba aplikasi dan Mulai cepat |
 | 27 Okt 2026 | T8.2 selesai: BRD v3.0 (DOCX dan PDF) di `readme/` |
+| 6 Nov 2026 | Tahap 20 ditambahkan (rencana, belum dieksekusi): layar pengisian ala Accurate, PPN dihapus, cara hitung PPh ditambahkan; open questions Q1–Q7 |
+| 6 Nov 2026 | Tahap 20 direvisi dengan jawaban Q1–Q7 dan U1–U4; ditambah tabel voucher bisa diubah, lampiran bisa diatur, tata letak lampiran per bukti; wireframe 8 papan |
+| 6 Nov 2026 | Tahap 20 dieksekusi (T20.1–T20.10 selesai, belum di-commit): PPN dihapus, cara hitung PPh per bukti, Terapkan saran sistem per bukti, tabel voucher dan lampiran bisa diatur, layar pengisian ala Accurate dengan penanda kelengkapan, layar penuh, pop up dan jendela bukti terpisah, pintasan keyboard. T20.11 sebagian, T20.12 dicatat sebagai T8.8 |
+| 6 Nov 2026 | Tahap 21 ditambahkan (rencana, belum dieksekusi): 10 poin review Tahap 20, penyebab perbaikan, langkah, test, open questions Q21.1–Q21.8, usulan U21.1–U21.5 |
+| 6 Nov 2026 | Tahap 21 dieksekusi (T21.1–T21.12 selesai, belum di-commit): Terapkan saran sistem diperbaiki, PPh per voucher (web dan bot), tabel voucher bebas diubah dengan baris tambahan, unggah bukti di draf, dialog konfirmasi, lampiran global 1–10 dan halaman sama sekali saja |

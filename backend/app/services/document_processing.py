@@ -117,12 +117,10 @@ def part_to_data(p: ExtractedInvoice) -> dict:
         "line_items": [{"description": li.description, "qty": _num(li.qty), "unit_price": _num(li.unit_price),
                         "subtotal": _num(li.subtotal)} for li in p.line_items],
     }
-    # Angka pajak yang tercetak di invoice (hanya bila ada): imbalan jasa penerbit dan PPN. Bukan isian PIC,
-    # jadi tidak ikut diubah saat PIC menyimpan data invoice.
+    # Imbalan jasa penerbit yang tercetak di invoice (hanya bila ada). Bukan isian PIC, jadi tidak ikut diubah saat
+    # PIC menyimpan data invoice.
     if p.service_fee is not None:
         data["service_fee"] = _num(p.service_fee)
-    if p.vat_printed is not None:
-        data["vat_printed"] = _num(p.vat_printed)
     if p.service_fee_unverified is not None:
         data["service_fee_unverified"] = _num(p.service_fee_unverified)
     if getattr(p, "description", None):
@@ -151,7 +149,7 @@ def data_to_part(d: dict | None) -> ExtractedInvoice:
         account_name=d.get("account_name"),
         line_items=[ExtractedLine(li.get("description"), dec(li.get("qty")), dec(li.get("unit_price")),
                                   dec(li.get("subtotal"))) for li in d.get("line_items") or []],
-        service_fee=dec(d.get("service_fee")), vat_printed=dec(d.get("vat_printed")),
+        service_fee=dec(d.get("service_fee")),
         service_fee_unverified=dec(d.get("service_fee_unverified")),
         description=d.get("service_description"),
     )
@@ -195,19 +193,22 @@ def prefill_tax(db, doc: Document, bedrock, only: set | None = None, force_apply
         suggestion = {"code": rate.code, "name": rate.name, "reason": sug.reason, "source": sug.source}
         if sug.base is not None:
             suggestion["base"] = str(sug.base)  # dasar potongan: imbalan jasa saja (bukan seluruh tagihan)
-        vat_sug = tax_service.suggest_vat(data)
-        if vat_sug is not None:
-            suggestion["vat"] = vat_sug  # PPN tercetak: total sudah termasuk PPN
+            if sug.base_check:
+                suggestion["base_check"] = True  # imbalan jasa dibaca AI, belum pasti (Tahap 21)
         new_data = {**data, "npwp_known": known, "tax_suggestion": suggestion}
-        # Invoice memisahkan imbalan jasa, tetapi angkanya tidak cocok dengan PPN: DPP tidak bisa dipastikan, jadi
-        # pajak tidak dipasang otomatis (PIC mengisi DPP sendiri, ada peringatan di panel pajak)
+        # Invoice memisahkan imbalan jasa, tetapi angkanya tidak bisa dipastikan: pajak tidak dipasang otomatis
+        # (PIC mengisi DPP sendiri, ada peringatan di panel pajak)
         unsure_fee = bool(data.get("service_fee_unverified"))
-        if should_apply and not unsure_fee and (force_apply or "tax" not in data):
+        # Tahap 21: tombol "Terapkan saran sistem" (force_apply) tetap memasang PPh 23 dengan DPP = imbalan jasa yang
+        # dibaca AI, ditandai base_check supaya PIC mencocokkannya dengan invoice. Pengisian otomatis saat unggah tidak.
+        if should_apply and (not unsure_fee or force_apply) and (force_apply or "tax" not in data):
             npwp_val = True if known is not False else False
             base_val = Decimal(str(sug.base)) if sug.base is not None else None
-            vat_val = {k: vat_sug[k] for k in ("mode", "rate")} if vat_sug is not None else None
             tax_dict = tax_service.build(rate, npwp_val, base=base_val, base_auto=(base_val is None),
-                                         data=data, source="auto", table=table, vat=vat_val)
+                                         data=data, source="auto", table=table,
+                                         method=getattr(doc, "pph_method", None) or tax_service.method_of(data.get("tax")))
+            if sug.base_check and sug.base is not None:
+                tax_dict["base_check"] = True
             new_data["tax"] = tax_dict
         f.data = new_data
 
@@ -720,9 +721,13 @@ def process_document(document_id: uuid.UUID, extractor: InvoiceExtractor, retry_
                             usage[k] += int((getattr(part, "usage", None) or {}).get(k) or 0)
                         seen = scanned.get(f.id) if f is not None else None
                         if seen is not None and part.service_fee is None and seen.service_fee is not None:
-                            # Dasar PPh 23 yang sudah dicocokkan dengan PPN saat pemindaian (halaman depan)
-                            part.service_fee, part.vat_printed = seen.service_fee, seen.vat_printed or part.vat_printed
+                            # Dasar PPh 23 dari blok ringkasan saat pemindaian (halaman depan)
+                            part.service_fee = seen.service_fee
                             part.service_fee_unverified = None
+                        elif (seen is not None and part.service_fee is None and part.service_fee_unverified is None
+                              and seen.service_fee_unverified is not None):
+                            # Petunjuk imbalan jasa dari halaman depan (Tahap 20: tidak dipakai otomatis)
+                            part.service_fee_unverified = seen.service_fee_unverified
                 if lines_only and f is not None:
                     # Ganti mode ke rincian: hanya baris barang/jasa yang diambil dari AI
                     old = file_data(doc, f)

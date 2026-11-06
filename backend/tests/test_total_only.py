@@ -36,6 +36,8 @@ def text_of(pdf: bytes) -> str:
 
 
 def set_tax(doc_id, position=1, **body):
+    if "method" in body:  # Tahap 21: cara hitung PPh berlaku untuk seluruh voucher
+        assert api(PIC).put(f"/documents/{doc_id}/pph-method", json={"method": body["method"]}).status_code == 200
     return api(PIC).put(f"/documents/{doc_id}/files/{position}/tax", json={"code": "NONE", **body})
 
 
@@ -77,27 +79,27 @@ def test_submit_needs_description_and_tax(extractor):
 
 
 def test_total_only_tax_derives_dpp_from_total(extractor):
+    # Tahap 20: tanpa PPN, DPP otomatis = total bukti; PIC bisa mengisi DPP sendiri
     extractor.result = invoice(total=Decimal(1110000))
     doc = detail(upload().json()["id"])
-    r = set_tax(doc["id"], code="PPH23", vat={"mode": "included", "rate": "11", "show": True})
+    r = set_tax(doc["id"], code="PPH23")
     tax = r.json()["files"][0]["data"]["tax"]
-    # Total 1.110.000 sudah termasuk PPN 11%: DPP 1.000.000, PPN 110.000, PPh 23 2% dari DPP
-    assert (tax["base"], tax["amount"]) == ("1000000", "20000")
-    summary = r.json()["tax_summary"]
-    assert Decimal(summary["vat"][0]["amount"]) == 110000 and Decimal(summary["net"]) == 1090000
+    assert (tax["base"], tax["amount"]) == ("1110000", "22200")
+    r = set_tax(doc["id"], code="PPH23", base="1000000")
+    assert Decimal(r.json()["tax_summary"]["net"]) == 1090000
     text = text_of(api(PIC).get(f"/documents/{doc['id']}/voucher-preview", params={"attachments": False}).content)
-    # Rincian PPN dicetak: baris DPP + baris PPN + potongan PPh
-    assert "Rp 1.000.000" in text and "PPN 11%" in text and "Rp 110.000" in text and "(Rp 20.000)" in text
+    assert "Rp 1.110.000" in text and "PPN" not in text and "(Rp 20.000)" in text
 
 
 def test_tax_can_be_entered_manually_without_calculation(extractor):
     doc = detail(upload().json()["id"])
-    r = set_tax(doc["id"], code="PPH23", calc=False, base="800000", vat_amount="88000", amount="15000",
-                vat={"mode": "separate", "rate": "11", "show": False})
+    r = set_tax(doc["id"], code="PPH23", calc=False, base="800000", amount="15000")
     tax = r.json()["files"][0]["data"]["tax"]
-    assert tax["calc"] is False and (tax["base"], tax["amount"], tax["vat"]["amount"]) == ("800000", "15000", "88000")
-    # Harga belum termasuk PPN: 900.000 + PPN manual 88.000 - PPh 15.000
-    assert Decimal(r.json()["tax_summary"]["net"]) == 973000
+    assert tax["calc"] is False and (tax["base"], tax["amount"]) == ("800000", "15000") and "vat" not in tax
+    assert Decimal(r.json()["tax_summary"]["net"]) == 885000  # 900.000 - PPh 15.000
+    # Ditambahkan ke jumlah bukti: 900.000 + 15.000
+    r = set_tax(doc["id"], code="PPH23", calc=False, base="800000", amount="15000", method="add")
+    assert Decimal(r.json()["tax_summary"]["net"]) == 915000
     # Data invoice diedit: angka manual tidak dihitung ulang
     r = edit_file(doc["id"], position=1, description="ATK", invoice_no="INV-001", vendor_name="PT Vendor Jaya",
                   invoice_date="2026-10-01", total="950000", line_items=[])
@@ -238,21 +240,3 @@ def test_old_documents_stay_itemized(tx):
             "SELECT column_default FROM information_schema.columns WHERE table_name = 'documents' "
             "AND column_name IN ('extraction_mode', 'include_account') ORDER BY column_name")).scalars().all()
     assert "ITEMIZED" in defaults[0] and "false" in defaults[1]
-
-
-def test_price_excluding_ppn_adds_ppn_to_the_total(extractor):
-    """Tahap 15: "Harga belum termasuk PPN (ditambahkan PPN)": 200.000 dengan PPN 11% = 222.000 di baris voucher."""
-    extractor.result = invoice(total=Decimal(200000))
-    doc = detail(upload().json()["id"])
-    r = set_tax(doc["id"], code="PPH23", vat={"mode": "excluded", "rate": "11", "show": False})
-    tax = r.json()["files"][0]["data"]["tax"]
-    assert (tax["base"], tax["amount"]) == ("200000", "4000")  # PPh 23 2% dari harga sebelum PPN
-    summary = r.json()["tax_summary"]
-    assert Decimal(summary["vat"][0]["amount"]) == 22000 and summary["vat"][0]["warning"] is None
-    assert (Decimal(summary["gross"]), Decimal(summary["net"])) == (222000, 218000)
-    text = text_of(api(PIC).get(f"/documents/{doc['id']}/voucher-preview", params={"attachments": False}).content)
-    assert "Rp 222.000" in text and "(termasuk PPN)" in text and "(Rp 4.000)" in text
-    # Rincian PPN dicetak: harga dan PPN jadi dua baris
-    set_tax(doc["id"], code="NONE", vat={"mode": "excluded", "rate": "12", "show": True})
-    text = text_of(api(PIC).get(f"/documents/{doc['id']}/voucher-preview", params={"attachments": False}).content)
-    assert "Rp 200.000" in text and "PPN 12%" in text and "Rp 24.000" in text and "Rp 224.000" in text

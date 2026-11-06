@@ -1,8 +1,8 @@
-import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { Link, useParams } from "react-router-dom";
 import {
-  Ban, CheckCircle2, CloudOff, Download, Equal, ExternalLink, Eye, FileClock, ListOrdered, Maximize2, Minimize2, PenLine, Plus, Receipt,
-  RotateCcw, Save, Scissors, Send, ShieldCheck, Trash2, Undo2, UserPlus, Wand2,
+  Ban, CheckCircle2, CloudOff, Download, Equal, ExternalLink, Eye, FileClock, FileText, ListOrdered, Maximize2, Minimize2, PenLine, Plus,
+  Receipt, RotateCcw, Save, Scissors, Send, ShieldCheck, Trash2, Undo2, UploadCloud, UserPlus, Wand2, X,
 } from "lucide-react";
 import { api, ApiError } from "../api";
 import { useAuth } from "../auth";
@@ -13,12 +13,19 @@ import { SignatureImage, SignatureModal } from "../components/Signature";
 import { SignerPicker } from "../components/SignerPicker";
 import { LockedProfileView, SourceToggle, type SubmitterSource } from "../components/SubmitterProfile";
 import { Anchor, SectionNav, jumpTo, type NavSection } from "../components/SectionNav";
-import { TaxPanel, TaxSummaryBox } from "../components/TaxPanel";
+import { MethodPicker, TaxPanel, TaxSummaryBox } from "../components/TaxPanel";
+import { AttachmentsEditor } from "../components/AttachmentsEditor";
+import { askConfirm } from "../components/ConfirmDialog";
+import { checkDoc, FileMark, focusField, GapList, requiredFields, type FormTab, type Gap } from "../components/Completeness";
+import {
+  FloatingPreview, PreviewModeSwitch, ProofViewer, proofChannel, proofPath, readPref, writePref, type PreviewMode, type ProofMessage,
+} from "../components/FloatingPreview";
+import { VoucherRowsEditor } from "../components/VoucherRowsEditor";
 import { VendorModal, VerifyVendorModal } from "../components/VendorForm";
 import { Alert, Loading, Modal, PdfFrame, StatusBadge, useApi } from "../components/ui";
 import { FIELD_LABEL, ISSUE_LABEL, lineSubtotal, plainNumber, rupiah, tanggal, waktu } from "../format";
-import type { DocFile, DocumentDetail, ExtractionMode, Extraction, FileData, Issue, Payee, Signatory, Vendor } from "../types";
-import { MODE_INFO } from "./Upload";
+import type { DocFile, DocumentDetail, ExtractionMode, Extraction, FileData, Issue, Payee, Signatory, TaxMethod, Vendor } from "../types";
+import { ACCEPT, MODE_INFO } from "./Upload";
 
 type DocumentFile = DocumentDetail["files"][number];
 
@@ -30,8 +37,11 @@ type Fields = Record<Field, string>;
 interface Line {
   description: string; qty: string; unit_price: string; subtotal: string;
   // Pengaturan pajak baris dari panel pajak; ikut dikirim ulang saat data disimpan
-  pph?: string | null; vat?: boolean | null; kind?: "item" | "vat" | null;
+  pph?: string | null;
 }
+
+const PREVIEW_KEY = "amiga_preview_mode";
+const FOCUS_KEY = "amiga_focus_mode";
 
 const toLines = (ex: Extraction | null): Line[] =>
   (ex?.line_items ?? []).map((l) => ({
@@ -57,7 +67,9 @@ const effectiveSubtotal = (l: Line) => lineSubtotal(l.qty, l.unit_price) ?? l.su
 const flagged = (issues: Issue[]) => new Set(issues.map((i) => i.field).filter(Boolean) as string[]);
 const inputType = (k: Field) => (k === "invoice_date" ? "date" : k === "total" ? "number" : "text");
 
-/** Layar 03 — Peninjauan & Verifikasi, sekaligus status dan perbaikan untuk PIC (Layar 02). */
+/** Layar 03 — Peninjauan & Verifikasi, sekaligus status dan perbaikan untuk PIC (Layar 02).
+ *  Tahap 20: pengisian ala Accurate (tab bukti + tab bagian, footer total lengket, layar penuh, pratinjau bukti
+ *  berdampingan/pop up/jendela terpisah, pintasan keyboard). Reviewer memakai kerangka yang sama, baca saja. */
 export function DocumentPage() {
   const { id = "" } = useParams();
   const { has } = useAuth();
@@ -74,6 +86,88 @@ export function DocumentPage() {
   const splitBefore = useRef<number | null>(null);
   const [fresh, setFresh] = useState(false);
   const [resultClosed, setResultClosed] = useState(false);
+
+  // --- Kerangka pengisian (Tahap 20) ---
+  const [tab, setTab] = useState<FormTab>("data");
+  const [preview, setPreviewState] = useState<PreviewMode>(() => readPref<PreviewMode>(PREVIEW_KEY, "dock"));
+  const [minimized, setMinimized] = useState(false);
+  const [focus, setFocus] = useState(() => readPref<boolean>(FOCUS_KEY, false));
+  const lastShown = useRef<PreviewMode>(preview === "hidden" ? "dock" : preview);
+  const dirtyRef = useRef(false);
+  const saveRef = useRef<(() => void) | null>(null);
+  const channel = useRef<BroadcastChannel | null>(null);
+  const live = useRef({ pos: 1, files: 1, preview, minimized, focus });
+  live.current = { pos: Math.min(pos, Math.max(d?.files.length ?? 1, 1)), files: Math.max(d?.files.length ?? 1, 1), preview, minimized, focus };
+
+  const choosePos = async (p: number) => {
+    const next = Math.min(Math.max(p, 1), live.current.files);
+    if (next === live.current.pos) return;
+    if (dirtyRef.current && !(await askConfirm({
+      title: "Perubahan belum disimpan", danger: true, okLabel: `Pindah ke bukti ${next}`, cancelLabel: "Tetap di sini",
+      body: <>Perubahan pada bukti {live.current.pos} belum disimpan dan akan hilang bila Anda pindah. Simpan dulu dengan
+        <b> Ctrl+S</b>, atau pindah tanpa menyimpan.</>,
+    }))) return;
+    setPos(next);
+  };
+  const setPreview = (m: PreviewMode) => {
+    if (m === "window") {
+      const win = window.open(`/dokumen/${id}/bukti?pos=${live.current.pos}`, `amiga-bukti-${id}`, "popup,width=900,height=1000");
+      if (!win) { setNotice({ kind: "warn", text: "Browser memblokir jendela baru. Izinkan pop up untuk situs ini, lalu coba lagi." }); return; }
+    }
+    if (m !== "hidden") lastShown.current = m;
+    setMinimized(false);
+    setPreviewState(m);
+    writePref(PREVIEW_KEY, m === "window" ? "float" : m);  // jendela terpisah tidak dibuka otomatis saat halaman dimuat ulang
+  };
+  const togglePreview = () => {
+    const { preview: p, minimized: min } = live.current;
+    if (p === "float" && min) setMinimized(false);
+    else if (p === "hidden") setPreview(lastShown.current === "window" ? "float" : lastShown.current);
+    else setPreview("hidden");
+  };
+
+  useEffect(() => {
+    document.body.classList.toggle("focus-mode", focus);
+    writePref(FOCUS_KEY, focus);
+    return () => document.body.classList.remove("focus-mode");
+  }, [focus]);
+
+  // Jendela bukti terpisah: bukti aktif disinkronkan dua arah
+  useEffect(() => {
+    if (typeof BroadcastChannel === "undefined") return;
+    const ch = new BroadcastChannel(proofChannel(id));
+    channel.current = ch;
+    ch.onmessage = (e: MessageEvent<ProofMessage>) => {
+      const m = e.data;
+      if (m.type === "hello") ch.postMessage({ type: "pos", pos: live.current.pos } satisfies ProofMessage);
+      if (m.type === "pos") choosePos(m.pos);
+      if (m.type === "closed" && live.current.preview === "window") setPreview(m.back ? "float" : "hidden");
+    };
+    const bye = () => ch.postMessage({ type: "bye" } satisfies ProofMessage);
+    window.addEventListener("beforeunload", bye);
+    return () => { bye(); window.removeEventListener("beforeunload", bye); ch.close(); channel.current = null; };
+  }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { channel.current?.postMessage({ type: "pos", pos: live.current.pos } satisfies ProofMessage); }, [pos, d?.files.length]);
+
+  // Pintasan (U3): Ctrl+S simpan, Alt+←/→ pindah bukti, F2 pratinjau, Esc keluar layar penuh
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
+        if (saveRef.current) { e.preventDefault(); saveRef.current(); }
+        return;
+      }
+      if (e.altKey && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
+        e.preventDefault();
+        choosePos(live.current.pos + (e.key === "ArrowLeft" ? -1 : 1));
+        return;
+      }
+      if (e.key === "F2") { e.preventDefault(); togglePreview(); return; }
+      if (e.key === "Escape" && live.current.focus && !document.querySelector(".modal")) setFocus(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
   useEffect(() => {
     if (!d) return;
     const busy = d.status === "QUEUED" || d.status === "PROCESSING";
@@ -118,6 +212,8 @@ export function DocumentPage() {
   const hasVoucher = d.status === "AMIGA_REVIEWED" || d.status === "SENT_TO_CLIENT";
   // Pengaju boleh membatalkan selama voucher belum terbit (setelah AI selesai membaca)
   const canCancel = isPic && (d.status === "DRAFT" || d.status === "EXCEPTION" || d.status === "READY_FOR_REVIEW");
+  // Kerangka pengisian bertab dipakai bila ada data untuk diisi atau dibaca; selama AI membaca tetap tampilan lama
+  const workspace = !processing && d.files.length > 0 && (canEdit || Boolean(d.extraction));
 
   const shownIssues = displayIssues(d);
   const showAiResult = !processing && !resultClosed && Boolean(d.extraction) && !allManual
@@ -127,6 +223,12 @@ export function DocumentPage() {
   // Kendala di kartu hasil AI bisa diklik: langsung ke bagian yang perlu diperbaiki
   const jumpToIssue = (code: string) => {
     const target = issueSection(d, code, canEdit);
+    if (workspace) {
+      const toData = target === "data" || target === "rincian" || target === "pembayaran";
+      setTab(toData ? "data" : "info");
+      setTimeout(() => jumpTo(target), 60);
+      return;
+    }
     if (sections.some((x) => x.id === target)) jumpTo(target);
   };
 
@@ -136,30 +238,97 @@ export function DocumentPage() {
   };
 
   async function reprocess() {
-    if (manual && !confirm(`AI akan membaca ulang ${manual.files.length > 1 ? `${manual.files.length} bukti` : "bukti"} yang belum terbaca. `
-      + "Isian manual Anda pada bukti itu akan diganti hasil baca AI. Lanjutkan?")) return;
+    if (manual && !(await askConfirm({
+      title: "Baca ulang dengan AI?", okLabel: "Baca ulang",
+      body: <>AI akan membaca ulang {manual.files.length > 1 ? `${manual.files.length} bukti` : "bukti"} yang belum terbaca.
+        Isian manual Anda pada bukti itu akan diganti hasil baca AI.</>,
+    }))) return;
     try {
       update(await api.post<DocumentDetail>(`/documents/${id}/reprocess`), { kind: "info", text: "Dokumen diproses ulang oleh AI." });
     } catch (e) { setNotice({ kind: "error", text: (e as Error).message }); }
   }
 
-  return (
-    <>
-      <div className="page-head">
-        <div>
-          <h1 style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
-            <span className="mono" style={{ fontSize: 19 }}>{d.request_id}</span> <StatusBadge status={d.status} />
-          </h1>
-          <p>{d.client.name} · {d.request_type ?? "-"}{d.channel && <> · via {d.channel}</>}</p>
-        </div>
-        <div className="actions">
-          {has("SERVICE_LEAD") && d.status === "READY_FOR_REVIEW" && <button className="btn" onClick={() => setReassign(true)}>Alihkan reviewer</button>}
-          {canCancel && <button className="btn danger" onClick={() => setCancelling(true)}><Ban /> Batalkan pengajuan</button>}
-          <Link className="btn" to={`/dokumen/${id}/riwayat`}><FileClock /> Riwayat</Link>
-          {hasVoucher && !has("SERVICE_LEAD") && <Link className="btn primary" to={`/dokumen/${id}/voucher`}><Receipt /> Voucher</Link>}
-        </div>
-      </div>
+  const infoCard = (
+    <Anchor id="info">
+    <section className="card panel">
+      <dl className="meta">
+        <dt>Pengunggah</dt><dd>{d.uploaded_by}{d.on_behalf_of && <> · atas nama {d.on_behalf_of}</>}</dd>
+        {d.files.length > 1 && (
+          <><dt>File invoice</dt>
+            <dd><ol className="plain-list">{d.files.map((f) => (
+              <li key={f.position}>{f.original_filename} <span className="muted">· {f.page_count} hal.</span>
+                {f.source_format && <> <span className="muted">· dari foto</span> <OriginalLink docId={d.id} position={f.position} /></>}</li>
+            ))}</ol></dd></>
+        )}
+        <dt>Tanggal pengajuan</dt><dd>{tanggal(d.submitted_date)}</dd>
+        {d.due_date && <><dt>Tenggat</dt><dd>{tanggal(d.due_date)}</dd></>}
+        <dt>Mode AI</dt><dd>{MODE_INFO[d.extraction_mode ?? "ITEMIZED"].title}
+          {d.include_account && <> <span className="chip gray">rekening dicantumkan</span></>}</dd>
+        <dt>Finance Reviewer</dt><dd>{d.assigned_reviewer ?? "-"}</dd>
+        <dt>Vendor</dt>
+        <dd>{d.vendor_name ?? "-"} {d.vendor
+          ? <span className="chip ok">terdaftar di data referensi</span>
+          : d.vendor_name && <span className="chip gray">belum terdaftar</span>}</dd>
+        {allManual
+          ? <><dt>Data invoice</dt><dd>Diisi manual oleh PIC <span className="chip warn">AI tidak membaca</span></dd></>
+          : d.extraction?.duration_ms != null && <><dt>Dibaca AI</dt><dd>{(d.extraction.duration_ms / 1000).toFixed(1)} detik · {waktu(d.extraction.extracted_at)}</dd></>}
+        {d.voucher && <><dt>Voucher</dt><dd className="mono">{d.voucher.voucher_no}</dd></>}
+      </dl>
+    </section>
+    </Anchor>
+  );
 
+  const statusCards = (
+    <>
+      {manual && !processing && (
+        <Anchor id="manual">
+          <ManualEntryCard doc={d} canEdit={canEdit} canRetry={canRetryAi} onRetry={reprocess}
+                           onStart={workspace ? () => { setTab("data"); setTimeout(() => jumpTo("data"), 60); } : undefined} />
+        </Anchor>
+      )}
+      {processing && <AiProcessingCard doc={d} />}
+      {showAiResult && (
+        <Anchor id="ai"><AiResultCard doc={d} onClose={() => setResultClosed(true)} onJump={jumpToIssue} /></Anchor>
+      )}
+      {showClassification && (
+        <Anchor id="klasifikasi">
+          <ClassificationPanel doc={d} canDecide={isReviewer && d.status === "READY_FOR_REVIEW"}
+                               onDecided={(n, text) => update(n, { kind: "ok", text })} />
+        </Anchor>
+      )}
+      {d.issues.length > 0 && (
+        <Anchor id="kendala">
+        <section className="card panel">
+          <div className="section-title">Kendala ({shownIssues.length})</div>
+          <div className="issues">
+            {shownIssues.map((i, n) => (
+              <div className={`issue${SOFT.has(i.code) ? " soft" : ""}`} key={n}>
+                <b>{SOFT.has(i.code) && "Pengingat · "}{ISSUE_LABEL[i.code]} {i.field && <>· {FIELD_LABEL[i.field] ?? i.field}</>}</b>
+                <span>{i.message}</span>
+                <code>{i.code}</code>
+              </div>
+            ))}
+          </div>
+          {(canReprocess || canDismissDup) && (
+            <div className="actions">
+              {canReprocess && <button className="btn primary" onClick={reprocess}><RotateCcw /> Proses ulang</button>}
+              {canDismissDup && <DismissDuplicate id={id} onDone={(n) => update(n, { kind: "ok", text: "Ditandai bukan duplikat." })} />}
+            </div>
+          )}
+        </section>
+        </Anchor>
+      )}
+    </>
+  );
+
+  const signers = (
+    <Anchor id="penanda">
+      <SignersPanel doc={d} onChange={(n) => update(n, { kind: "ok", text: "Penanda tangan voucher diperbarui." })} />
+    </Anchor>
+  );
+
+  const alerts = (
+    <>
       {notice && <Alert kind={notice.kind}>{notice.text}</Alert>}
       {d.invoice_limit && (
         <Alert kind="warn">
@@ -173,6 +342,11 @@ export function DocumentPage() {
           Pengajuan ini <b>dibatalkan</b> oleh {d.cancellation.by} pada {waktu(d.cancellation.at)}. Alasan: {d.cancellation.reason}
         </Alert>
       )}
+    </>
+  );
+
+  const modals = (
+    <>
       {cancelling && (
         <ReasonModal title="Batalkan pengajuan" label="Alasan pembatalan (wajib, tercatat di jejak audit)"
                      placeholder="mis. Salah unggah: file ini struk belanja, bukan invoice vendor." submitLabel="Batalkan pengajuan"
@@ -183,17 +357,116 @@ export function DocumentPage() {
                        update(next, { kind: "ok", text: "Pengajuan dibatalkan. Data dan riwayatnya tetap tersimpan; invoice yang benar bisa diajukan ulang." });
                      }} />
       )}
+      <VendorOptions clientId={d.client.id} />
+      {reassign && (
+        <ReassignModal doc={d} onClose={() => setReassign(false)}
+                       onDone={() => { setReassign(false); doc.reload(); setNotice({ kind: "ok", text: "Reviewer dialihkan." }); }} />
+      )}
+    </>
+  );
+
+  const headActions = (
+    <div className="actions">
+      {workspace && (
+        <button className="btn" data-tour="fullscreen" onClick={() => setFocus(!focus)} title={focus ? "Keluar layar penuh (Esc)" : "Form memenuhi layar; sidebar dan topbar disembunyikan"}>
+          {focus ? <><Minimize2 /> Keluar layar penuh</> : <><Maximize2 /> Layar penuh</>}
+        </button>
+      )}
+      {has("SERVICE_LEAD") && d.status === "READY_FOR_REVIEW" && <button className="btn" onClick={() => setReassign(true)}>Alihkan reviewer</button>}
+      {canCancel && <button className="btn danger" onClick={() => setCancelling(true)}><Ban /> Batalkan pengajuan</button>}
+      <Link className="btn" to={`/dokumen/${id}/riwayat`}><FileClock /> Riwayat</Link>
+      {hasVoucher && !has("SERVICE_LEAD") && <Link className="btn primary" to={`/dokumen/${id}/voucher`}><Receipt /> Voucher</Link>}
+    </div>
+  );
+
+  if (workspace) {
+    const proofTitle = d.files.length > 1 ? `Bukti ${filePos} · ${d.files[filePos - 1]?.original_filename ?? ""}` : d.original_filename;
+    const path = proofPath(d.id, d.files.length, filePos);
+    const ws = {
+      doc: d, pos: filePos, onPos: choosePos, tab, onTab: setTab, onChange: update, onNotice: setNotice,
+      panels: {
+        info: <>{infoCard}{statusCards}</>,
+        opsi: <>{signers}{canEdit && <Anchor id="opsi"><OptionsPanel doc={d} onChange={update} onNotice={setNotice} /></Anchor>}</>,
+      },
+      previewSwitch: preview !== "dock" && (
+        <span className="ws-preview-ctl">
+          {preview === "hidden"
+            ? <button type="button" className="btn sm" onClick={togglePreview}><Eye /> Tampilkan bukti (F2)</button>
+            : <PreviewModeSwitch mode={preview} onMode={setPreview} />}
+        </span>
+      ),
+    };
+    return (
+      <>
+        {focus ? (
+          <div className="focus-bar">
+            <b className="mono">{d.request_id}</b> <StatusBadge status={d.status} />
+            <span className="muted focus-keys">{canEdit && "Ctrl+S simpan · "}Alt+←/→ pindah bukti · F2 pratinjau</span>
+            <button className="btn sm" onClick={() => setFocus(false)}><Minimize2 /> Keluar layar penuh (Esc)</button>
+          </div>
+        ) : (
+          <div className="page-head">
+            <div>
+              <h1 style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+                <span className="mono" style={{ fontSize: 19 }}>{d.request_id}</span> <StatusBadge status={d.status} />
+              </h1>
+              <p>{d.client.name} · {d.request_type ?? "-"}{d.channel && <> · via {d.channel}</>} · {d.files.length} bukti
+                {!canEdit && <> · <span className="chip gray">baca saja</span></>}</p>
+            </div>
+            {headActions}
+          </div>
+        )}
+        {alerts}
+        <div className={`ws ws-${preview === "dock" ? "dock" : "solo"}`}>
+          {preview === "dock" && (
+            <section className="card pdf-pane ws-pdf" aria-label="Bukti">
+              <div className="pdf-head">
+                <b>{proofTitle}</b>
+                <PreviewModeSwitch mode={preview} onMode={setPreview} />
+              </div>
+              <div className="pdf-body">
+                <ProofViewer path={path} title={proofTitle}
+                             extra={d.files.length === 1 && d.files[0].source_format ? <OriginalLink docId={d.id} position={1} /> : undefined} />
+              </div>
+            </section>
+          )}
+          <div className="ws-form">
+            {canEdit
+              ? <DraftEditor {...ws} onDirtyChange={(v) => { dirtyRef.current = v; }} registerSave={(fn) => { saveRef.current = fn; }}
+                             onSplit={(before) => { splitBefore.current = before; }} />
+              : <ReadOnlyForm {...ws} canReview={canReview} />}
+          </div>
+        </div>
+        {preview === "float" && (
+          <FloatingPreview path={path} title={proofTitle} onMode={setPreview} minimized={minimized} onMinimize={setMinimized} />
+        )}
+        {modals}
+      </>
+    );
+  }
+
+  return (
+    <>
+      <div className="page-head">
+        <div>
+          <h1 style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+            <span className="mono" style={{ fontSize: 19 }}>{d.request_id}</span> <StatusBadge status={d.status} />
+          </h1>
+          <p>{d.client.name} · {d.request_type ?? "-"}{d.channel && <> · via {d.channel}</>}</p>
+        </div>
+        {headActions}
+      </div>
+      {alerts}
 
       <div className="split">
         <section className="card pdf-pane" aria-label="PDF asli">
           <div className="pdf-head">
-            <b>{canEdit && d.files.length > 1 ? `Bukti ${filePos} dari ${d.files.length}` : "PDF asli"}</b>
+            <b>PDF asli</b>
             <span className="muted">{d.files.length > 1 ? `${d.files.length} invoice` : d.original_filename} · {d.page_count} hal.
               {d.files.length === 1 && d.files[0].source_format && <> · dari foto <OriginalLink docId={d.id} position={1} /></>}</span>
           </div>
           <div className="pdf-body">
-            <PdfFrame path={canEdit && d.files.length > 1 ? `/documents/${id}/files/${filePos}` : `/documents/${id}/file`}
-                      title={`Invoice ${d.request_id}`} />
+            <PdfFrame path={`/documents/${id}/file`} title={`Invoice ${d.request_id}`} />
             {processing && <AiScanOverlay label={d.status === "QUEUED" ? "Menunggu giliran AI" : "AI membaca invoice"} />}
           </div>
         </section>
@@ -201,98 +474,14 @@ export function DocumentPage() {
         <div className="review-col">
           <SectionNav sections={sections} />
           <div className="review-body">
-          <Anchor id="info">
-          <section className="card panel">
-            <dl className="meta">
-              <dt>Pengunggah</dt><dd>{d.uploaded_by}{d.on_behalf_of && <> · atas nama {d.on_behalf_of}</>}</dd>
-              {d.files.length > 1 && (
-                <><dt>File invoice</dt>
-                  <dd><ol className="plain-list">{d.files.map((f) => (
-                    <li key={f.position}>{f.original_filename} <span className="muted">· {f.page_count} hal.</span>
-                      {f.source_format && <> <span className="muted">· dari foto</span> <OriginalLink docId={d.id} position={f.position} /></>}</li>
-                  ))}</ol></dd></>
-              )}
-              <dt>Tanggal pengajuan</dt><dd>{tanggal(d.submitted_date)}</dd>
-              {d.due_date && <><dt>Tenggat</dt><dd>{tanggal(d.due_date)}</dd></>}
-              <dt>Mode AI</dt><dd>{MODE_INFO[d.extraction_mode ?? "ITEMIZED"].title}
-                {d.include_account && <> <span className="chip gray">rekening dicantumkan</span></>}</dd>
-              <dt>Finance Reviewer</dt><dd>{d.assigned_reviewer ?? "-"}</dd>
-              <dt>Vendor</dt>
-              <dd>{d.vendor_name ?? "-"} {d.vendor
-                ? <span className="chip ok">terdaftar di data referensi</span>
-                : d.vendor_name && <span className="chip gray">belum terdaftar</span>}</dd>
-              {allManual
-                ? <><dt>Data invoice</dt><dd>Diisi manual oleh PIC <span className="chip warn">AI tidak membaca</span></dd></>
-                : d.extraction?.duration_ms != null && <><dt>Dibaca AI</dt><dd>{(d.extraction.duration_ms / 1000).toFixed(1)} detik · {waktu(d.extraction.extracted_at)}</dd></>}
-              {d.voucher && <><dt>Voucher</dt><dd className="mono">{d.voucher.voucher_no}</dd></>}
-            </dl>
-          </section>
-          </Anchor>
-
-          {manual && !processing && (
-            <Anchor id="manual">
-              <ManualEntryCard doc={d} canEdit={canEdit} canRetry={canRetryAi} onRetry={reprocess} />
-            </Anchor>
-          )}
-          {processing && <AiProcessingCard doc={d} />}
-          {showAiResult && (
-            <Anchor id="ai"><AiResultCard doc={d} onClose={() => setResultClosed(true)} onJump={jumpToIssue} /></Anchor>
-          )}
-          {showClassification && (
-            <Anchor id="klasifikasi">
-              <ClassificationPanel doc={d} canDecide={isReviewer && d.status === "READY_FOR_REVIEW"}
-                                   onDecided={(n, text) => update(n, { kind: "ok", text })} />
-            </Anchor>
-          )}
-
-          {d.issues.length > 0 && (
-            <Anchor id="kendala">
-            <section className="card panel">
-              <div className="section-title">Kendala ({shownIssues.length})</div>
-              <div className="issues">
-                {shownIssues.map((i, n) => (
-                  <div className={`issue${SOFT.has(i.code) ? " soft" : ""}`} key={n}>
-                    <b>{SOFT.has(i.code) && "Pengingat · "}{ISSUE_LABEL[i.code]} {i.field && <>· {FIELD_LABEL[i.field] ?? i.field}</>}</b>
-                    <span>{i.message}</span>
-                    <code>{i.code}</code>
-                  </div>
-                ))}
-              </div>
-              {(canReprocess || canDismissDup) && (
-                <div className="actions">
-                  {canReprocess && <button className="btn primary" onClick={reprocess}><RotateCcw /> Proses ulang</button>}
-                  {canDismissDup && <DismissDuplicate id={id} onDone={(n) => update(n, { kind: "ok", text: "Ditandai bukan duplikat." })} />}
-                </div>
-              )}
-            </section>
-            </Anchor>
-          )}
-
-          <Anchor id="penanda">
-            <SignersPanel doc={d} onChange={(n) => update(n, { kind: "ok", text: "Penanda tangan voucher diperbarui." })} />
-          </Anchor>
-
-          {canEdit && (
-            <Anchor id="opsi">
-              <OptionsPanel doc={d} onChange={update} onNotice={setNotice} />
-            </Anchor>
-          )}
-          {canEdit
-            ? <DraftEditor doc={d} pos={filePos} onPos={setPos} onChange={update} onNotice={setNotice}
-                           onSplit={(before) => { splitBefore.current = before; }} />
-            : d.extraction && <Anchor id="data"><ReadOnlyData doc={d} onChange={update} /></Anchor>}
-          {!canEdit && d.extraction && d.status !== "CANCELLED" && !hasVoucher && <SimulationButton docId={d.id} />}
-          {canReview && <Anchor id="keputusan"><ReviewDecision doc={d} onChange={update} onNotice={setNotice} /></Anchor>}
+            {infoCard}
+            {statusCards}
+            {signers}
+            {!canEdit && d.extraction && d.status !== "CANCELLED" && !hasVoucher && <SimulationButton docId={d.id} />}
           </div>
         </div>
       </div>
-
-      <VendorOptions clientId={d.client.id} />
-
-      {reassign && (
-        <ReassignModal doc={d} onClose={() => setReassign(false)}
-                       onDone={() => { setReassign(false); doc.reload(); setNotice({ kind: "ok", text: "Reviewer dialihkan." }); }} />
-      )}
+      {modals}
     </>
   );
 }
@@ -364,9 +553,8 @@ function navSections(d: DocumentDetail, o: { filePos: number; canEdit: boolean; 
                     : d.account_check?.state === "UNVERIFIED" ? "rekening belum terverifikasi" : undefined });
     }
     const noTax = d.files.filter((f) => !f.data?.tax).map((f) => f.position);
-    const vatWarn = (d.tax_summary?.vat ?? []).some((v) => v.warning);
-    list.push({ id: "pajak", label: "Pajak", state: noTax.length ? "fix" : vatWarn ? "fix" : "ok",
-                note: noTax.length ? `belum dipilih: bukti ${noTax.join(", ")}` : vatWarn ? "cek PPN" : undefined });
+    list.push({ id: "pajak", label: "Pajak", state: noTax.length ? "fix" : "ok",
+                note: noTax.length ? `belum dipilih: bukti ${noTax.join(", ")}` : undefined });
     list.push({ id: "pratinjau", label: "Pratinjau voucher", state: "info" });
     const waiting = blocking.length || noTax.length || noDesc.length;
     list.push({ id: "kirim", label: "Ajukan untuk direview", state: waiting ? "info" : "ok",
@@ -393,36 +581,6 @@ function issueSection(d: DocumentDetail, code: string, canEdit: boolean): string
     ACCOUNT: "pembayaran",
     NOT_AN_INVOICE: "klasifikasi",
   }[code] ?? "kendala";
-}
-
-function ReadOnlyData({ doc, onChange }: { doc: DocumentDetail; onChange: (d: DocumentDetail, n?: Notice) => void }) {
-  const ex = doc.extraction!;
-  const flags = flagged(doc.issues);
-  // Rekening hanya ditampilkan bila fitur rekening aktif, atau pada pengajuan lama yang sudah berisi rekening
-  const showAccount = doc.include_account || (!isTotalOnly(doc) && PAYMENT_FIELDS.some((k) => !isEmpty(ex[k])));
-  const fields = showAccount ? ALL_FIELDS : HEADER_FIELDS;
-  const descriptions = doc.files.map((f) => f.data?.description).filter(Boolean);
-  return (
-    <section className="card panel">
-      <div className="section-title">Data invoice</div>
-      <dl className="meta">
-        {isTotalOnly(doc) && descriptions.length > 0 && (
-          <><dt>Uraian</dt><dd>{descriptions.length === 1 ? descriptions[0]
-            : <ol className="plain-list">{descriptions.map((t, i) => <li key={i}>{t}</li>)}</ol>}</dd></>
-        )}
-        {fields.map((k) => (
-          <FieldView key={k} label={FIELD_LABEL[k]} flag={flags.has(k)} pic={k in doc.pic_overrides}
-                     value={k === "total" ? rupiah(ex.total) : k === "invoice_date" ? tanggal(ex.invoice_date) : ex[k] ?? "-"} />
-        ))}
-      </dl>
-      {!isTotalOnly(doc) && (
-        <LinesTable lines={doc.files.length === 1 && doc.files[0].data ? dataLines(doc.files[0].data) : toLines(ex)} total={ex.total}
-                    pphNames={pphNames(doc)} />
-      )}
-      {doc.tax_summary && <TaxSummaryBox summary={doc.tax_summary} multi={doc.files.length > 1} />}
-      <PaymentChecks doc={doc} onChange={onChange} />
-    </section>
-  );
 }
 
 function FieldView({ label, value, flag, pic }: { label: string; value: string; flag: boolean; pic: boolean }) {
@@ -453,8 +611,6 @@ function LinesTable({ lines, total, pphNames = {} }: { lines: Line[]; total: str
             <tr key={i}>
               <td>{i + 1}</td>
               <td>{l.description || "-"}
-                {l.kind === "vat" && <> <span className="chip gray">baris PPN</span></>}
-                {l.vat === false && <> <span className="chip gray">tidak kena PPN</span></>}
                 {l.pph && pphNames[l.pph] && <> <span className="chip">{pphNames[l.pph]}</span></>}</td>
               <td className="right num">{l.qty || "-"}</td>
               <td className="right num">{rupiah(l.unit_price)}</td><td className="right num">{rupiah(l.subtotal)}</td>
@@ -481,14 +637,149 @@ function dataFields(d: FileData | null | undefined): Fields {
 const dataLines = (d: FileData | null | undefined): Line[] =>
   (d?.line_items ?? []).map((l) => ({
     description: l.description ?? "", qty: plainNumber(l.qty), unit_price: plainNumber(l.unit_price), subtotal: plainNumber(l.subtotal),
-    ...(l.pph != null && { pph: l.pph }), ...(l.vat != null && { vat: l.vat }), ...(l.kind != null && { kind: l.kind }),
+    ...(l.pph != null && { pph: l.pph }),
   }));
 
-/** Draf oleh PIC Klien / Intake Support: edit per invoice, lihat simulasi voucher, kirim ke reviewer (feedback owner). */
-function DraftEditor({ doc, pos, onPos, onChange, onNotice, onSplit }: {
-  doc: DocumentDetail; pos: number; onPos: (p: number) => void;
+// --- Kerangka pengisian ala Accurate (Tahap 20) ---
+
+const TABS: { id: FormTab; label: string }[] = [
+  { id: "data", label: "Data & rincian" }, { id: "pajak", label: "Pajak" }, { id: "tabel", label: "Tabel voucher" },
+  { id: "lampiran", label: "Lampiran" }, { id: "opsi", label: "Penanda tangan & opsi" }, { id: "info", label: "Info & kendala" },
+];
+
+interface WorkspaceProps {
+  doc: DocumentDetail; pos: number; onPos: (p: number) => void; tab: FormTab; onTab: (t: FormTab) => void;
   onChange: (d: DocumentDetail, n?: Notice) => void; onNotice: (n: Notice) => void;
-  onSplit: (before: number | null) => void;
+  /** Isi tab yang tidak bergantung pada bukti aktif. */
+  panels: { info: ReactNode; opsi: ReactNode };
+  previewSwitch: ReactNode;
+}
+
+/** Tab bukti yang selalu terlihat, dengan penanda per bukti. */
+function FileTabs({ doc, pos, onPos, mark, summary, onAdd }: {
+  doc: DocumentDetail; pos: number; onPos: (p: number) => void; mark: (f: DocFile) => ReactNode; summary: ReactNode;
+  /** Tahap 21: tombol "+ Bukti" untuk menambah bukti di draf. */
+  onAdd?: () => void;
+}) {
+  return (
+    <div className="ws-files">
+      <div className="tabs" role="tablist" aria-label="Bukti">
+        {doc.files.map((f) => (
+          <button key={f.position} role="tab" aria-selected={f.position === pos} className={f.position === pos ? "active" : ""}
+                  title={`${f.original_filename} (Alt+←/→ untuk pindah bukti)`} onClick={() => onPos(f.position)}>
+            Bukti {f.position}{f.data?.manual && <PenLine size={12} aria-label="diisi manual" />} {mark(f)}
+          </button>
+        ))}
+        {onAdd && <button type="button" className="tab-add" onClick={onAdd} title="Unggah file bukti baru atau ambil dari halaman PDF"><Plus size={14} /> Bukti</button>}
+      </div>
+      <span className="ws-files-sum">{summary}</span>
+    </div>
+  );
+}
+
+/** Kerangka form: tab bukti, tab bagian (titik merah = ada kekurangan), isi tab, dan footer lengket. Tab yang pernah
+ *  dibuka tetap terpasang (disembunyikan), supaya isian yang belum disimpan tidak hilang saat pindah tab. */
+function FormFrame({ tab, onTab, dots, fileTabs, previewSwitch, content, footer }: {
+  tab: FormTab; onTab: (t: FormTab) => void; dots: Partial<Record<FormTab, boolean>>; fileTabs: ReactNode; previewSwitch: ReactNode;
+  content: Record<FormTab, ReactNode>; footer: ReactNode;
+}) {
+  const [visited, setVisited] = useState<Set<FormTab>>(() => new Set([tab]));
+  useEffect(() => { setVisited((v) => (v.has(tab) ? v : new Set(v).add(tab))); }, [tab]);
+  return (
+    <section className="card ws-card">
+      {fileTabs}
+      <div className="ws-tabs-row">
+        <div className="tabs ws-tabs" role="tablist" aria-label="Bagian form">
+          {TABS.map((t) => (
+            <button key={t.id} role="tab" id={`tab-${t.id}`} aria-selected={tab === t.id} className={tab === t.id ? "active" : ""} onClick={() => onTab(t.id)}>
+              {t.label}{dots[t.id] && <span className="tab-dot red" role="img" aria-label="ada yang belum lengkap" />}
+            </button>
+          ))}
+        </div>
+        {previewSwitch}
+      </div>
+      {TABS.map((t) => (visited.has(t.id) || tab === t.id) && (
+        <div key={t.id} className="ws-content" role="tabpanel" aria-labelledby={`tab-${t.id}`} hidden={tab !== t.id}>
+          {content[t.id]}
+        </div>
+      ))}
+      {footer}
+    </section>
+  );
+}
+
+/** Total semua bukti, dihitung ulang saat mengetik (U1). Bukti aktif memakai isian yang belum disimpan; PPh bukti itu
+ *  dihitung ulang bila DPP-nya otomatis. */
+function liveTotals(doc: DocumentDetail, pos: number, liveTotal: string | null, liveBase: number | null) {
+  let gross = 0, minus = 0, plus = 0;
+  const pending: number[] = [];
+  for (const f of doc.files) {
+    const current = f.position === pos;
+    const total = current && liveTotal !== null ? Number(liveTotal) || 0 : Number(f.data?.total) || 0;
+    gross += total;
+    const t = f.data?.tax;
+    if (!t) { pending.push(f.position); continue; }
+    let amount = Number(t.amount) || 0;
+    if (current && liveBase !== null && t.mode !== "line" && t.calc !== false && t.base_auto && t.code !== "NONE") {
+      amount = Math.round((liveBase * (Number(t.rate) || 0)) / 100);
+    }
+    if (t.method === "add") plus += amount; else minus += amount;
+  }
+  const extra = Number(doc.tax_summary?.extra_total) || 0;  // baris tambahan PIC di tabel voucher (Tahap 21)
+  return { gross, minus, plus, extra, paid: gross - minus + plus + extra, pending };
+}
+
+function TotalsBar({ doc, totals, dirty }: { doc: DocumentDetail; totals: ReturnType<typeof liveTotals>; dirty: boolean }) {
+  return (
+    <div className="ws-totals num" aria-live="polite">
+      <span>Jumlah bukti ({doc.files.length}) <b>{rupiah(totals.gross)}</b></span>
+      {totals.minus > 0 && <span>PPh − <b>{rupiah(totals.minus)}</b></span>}
+      {totals.plus > 0 && <span>PPh + <b>{rupiah(totals.plus)}</b></span>}
+      {totals.extra !== 0 && <span>Baris tambahan {totals.extra > 0 ? "+" : "−"} <b>{rupiah(Math.abs(totals.extra))}</b></span>}
+      <span className="ws-paid">Total dibayar <b>{totals.pending.length ? "—" : rupiah(totals.paid)}</b></span>
+      {totals.pending.length > 0 ? <small className="warn-text">pajak bukti {totals.pending.join(", ")} belum dipilih</small>
+        : dirty && <small className="muted">dihitung ulang, belum disimpan</small>}
+    </div>
+  );
+}
+
+/** Ringkasan pajak semua bukti: cara hitung dan nilai dibayar per bukti. */
+function TaxPerFile({ doc }: { doc: DocumentDetail }) {
+  return (
+    <div className="tax-files">
+      <b>Semua bukti</b>
+      {doc.files.map((f) => {
+        const t = f.data?.tax;
+        const total = Number(f.data?.total) || 0;
+        const amount = Number(t?.amount) || 0;
+        const paid = t ? (t.method === "add" ? total + amount : total - amount) : null;
+        return (
+          <div key={f.position} className="tax-file-row">
+            <span>Bukti {f.position}{f.data?.vendor_name ? ` · ${f.data.vendor_name}` : ""}</span>
+            <span className="muted">{!t ? "pajak belum dipilih" : t.code === "NONE" && t.mode !== "line" ? "tanpa PPh"
+              : `${t.mode === "line" ? "PPh per baris" : t.name} ${t.method === "add" ? "ditambahkan" : "dipotong"}`}</span>
+            <b className="num">{paid == null ? "—" : rupiah(paid)}</b>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+/** Rincian di grid: Enter pindah ke sel berikutnya, Enter di sel terakhir menambah baris. */
+function gridKey(e: ReactKeyboardEvent<HTMLInputElement>, row: number, col: number, rows: number, addRow: () => void) {
+  if (e.key !== "Enter") return;
+  e.preventDefault();
+  const find = (r: number, c: number) => document.querySelector<HTMLInputElement>(`[data-cell="${r}-${c}"]`);
+  for (let c = col + 1; c <= 3; c++) { const el = find(row, c); if (el && !el.readOnly) { el.focus(); el.select?.(); return; } }
+  if (row + 1 < rows) { find(row + 1, 0)?.focus(); return; }
+  addRow();
+  setTimeout(() => find(row + 1, 0)?.focus(), 30);
+}
+
+/** Draf oleh PIC Klien / Intake Support: edit per bukti di form bertab, footer total lengket, lalu ajukan ke reviewer. */
+function DraftEditor({ doc, pos, onPos, tab, onTab, onChange, onNotice, panels, previewSwitch, onSplit, onDirtyChange, registerSave }: WorkspaceProps & {
+  onSplit: (before: number | null) => void; onDirtyChange: (d: boolean) => void; registerSave: (fn: (() => void) | null) => void;
 }) {
   const file = doc.files.find((f) => f.position === pos) ?? doc.files[0];
   const totalOnly = isTotalOnly(doc);
@@ -502,34 +793,54 @@ function DraftEditor({ doc, pos, onPos, onChange, onNotice, onSplit }: {
   const [description, setDescription] = useState(initial.description);
   const [busy, setBusy] = useState(false);
   const [taxDirty, setTaxDirty] = useState(false);
+  const [rowsDirty, setRowsDirty] = useState(false);
+  const [showGaps, setShowGaps] = useState(false);
+  const [adding, setAdding] = useState(false);
   const resetData = () => { setFields(initial.fields); setLines(initial.lines); setDescription(initial.description); };
   useEffect(resetData, [initialKey, pos]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const dataDirty = JSON.stringify({ fields, lines, description }) !== initialKey;
   const dirty = dataDirty || taxDirty;
+  useEffect(() => { onDirtyChange(dirty || rowsDirty); }, [dirty, rowsDirty]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => { onDirtyChange(false); registerSave(null); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const blocking = doc.issues.filter((i) => BLOCKING.has(i.code));
   // PIC wajib memilih pajak sendiri untuk setiap bukti sebelum diajukan (AI hanya menyarankan)
   const noTax = doc.files.filter((f) => !f.data?.tax).map((f) => f.position);
   // Mode total saja: setiap bukti butuh uraian transaksi (dicetak sebagai satu baris voucher)
   const noDesc = totalOnly ? doc.files.filter((f) => isEmpty(f.data?.description)).map((f) => f.position) : [];
   const shownFields = doc.include_account ? ALL_FIELDS : HEADER_FIELDS;
-  const flags = flagged(blocking);
+  // Kendala verifikasi dihitung dari gabungan semua bukti, jadi hanya menandai kolom bila bukti cuma satu
+  const flags = doc.files.length === 1 ? flagged(blocking) : new Set<string>();
+  const required = requiredFields(doc);
+  // Penanda kelengkapan (U2): dari data tersimpan semua bukti + kendala verifikasi sistem
+  const gaps = checkDoc(doc);
+  const blockingGaps = gaps.filter((g) => g.level === "block");
+  const fileGaps = (p: number) => gaps.filter((g) => g.pos === p);
+  const here = fileGaps(file.position).filter((g) => g.level === "block");
+  const ready = doc.files.filter((f) => !fileGaps(f.position).some((g) => g.level === "block")).length;
   // Qty atau harga diubah: subtotal ikut dihitung ulang (qty × harga) bila keduanya terisi
   const setLine = (i: number, k: keyof Line, v: string) => setLines((ls) => ls.map((l, n) => {
     if (n !== i) return l;
     const next = { ...l, [k]: v };
     return k === "qty" || k === "unit_price" ? { ...next, subtotal: lineSubtotal(next.qty, next.unit_price) ?? next.subtotal } : next;
   }));
+  const addLine = () => setLines((ls) => [...ls, { description: "", qty: "", unit_price: "", subtotal: "" }]);
   const sum = lines.reduce((t, l) => t + (Number(effectiveSubtotal(l)) || 0), 0);
+  const totals = liveTotals(doc, file.position, fields.total, totalOnly || !lines.length ? Number(fields.total) || 0 : sum);
 
   /** Token AI hanya terpakai di sini: ~2.000 token input per halaman untuk memeriksa, lalu tiap bagian dibaca (~4.100 per halaman
    *  keseluruhan). Rp 4,1 per halaman memakai harga Amazon Nova Lite di backend; konfirmasi dulu supaya biaya tidak mengejutkan. */
   async function split() {
     const tokens = file.page_count * 4100;
-    if (!confirm(`AI akan memeriksa ${file.page_count} halaman bukti ${file.position} untuk mencari invoice yang tergabung.\n`
-      + `Perkiraan pemakaian ${tokens.toLocaleString("id-ID")} token AI (sekitar Rp ${Math.ceil(file.page_count * 4.1).toLocaleString("id-ID")}).\n\n`
-      + "Bila ditemukan lebih dari satu invoice, bukti ini dipecah dan tiap bagian dibaca ulang. Isian dan pajak bukti ini akan diganti; "
-      + "bukti lain tidak berubah. Lanjutkan?")) return;
+    if (!(await askConfirm({
+      title: `Pisahkan invoice di bukti ${file.position}?`, okLabel: "Periksa dengan AI",
+      body: <>
+        <p style={{ marginTop: 0 }}>AI akan memeriksa {file.page_count} halaman bukti {file.position} untuk mencari invoice yang tergabung.
+          Perkiraan pemakaian {tokens.toLocaleString("id-ID")} token AI (sekitar Rp {Math.ceil(file.page_count * 4.1).toLocaleString("id-ID")}).</p>
+        <p style={{ marginBottom: 0 }}>Bila ditemukan lebih dari satu invoice, bukti ini dipecah dan tiap bagian dibaca ulang. Isian dan
+          pajak bukti ini akan diganti; bukti lain tidak berubah.</p>
+      </>,
+    }))) return;
     setBusy(true);
     onSplit(doc.files.length);
     try {
@@ -550,7 +861,7 @@ function DraftEditor({ doc, pos, onPos, onChange, onNotice, onSplit }: {
       ...(totalOnly && { description: description.trim() || null }),
       line_items: totalOnly ? [] : lines.map((l) => ({
         description: l.description || null, qty: l.qty || null, unit_price: l.unit_price || null, subtotal: effectiveSubtotal(l) || null,
-        pph: l.pph ?? null, vat: l.vat ?? null, kind: l.kind ?? null,
+        pph: l.pph ?? null,
       })),
     };
     setBusy(true);
@@ -566,6 +877,8 @@ function DraftEditor({ doc, pos, onPos, onChange, onNotice, onSplit }: {
       setBusy(false);
     }
   }
+  // Ctrl+S menyimpan data bukti aktif
+  useEffect(() => { registerSave(dataDirty && !busy ? () => { void save(); } : null); });
 
   async function submit() {
     setBusy(true);
@@ -580,10 +893,19 @@ function DraftEditor({ doc, pos, onPos, onChange, onNotice, onSplit }: {
   }
 
   async function applyAllTaxes() {
+    const set = doc.files.filter((f) => f.data?.tax).map((f) => f.position);
+    if (set.length && !(await askConfirm({
+      title: "Terapkan saran sistem ke semua bukti?", okLabel: "Terapkan saran", danger: true,
+      body: <>Pajak bukti {set.join(", ")} yang sudah diatur akan diganti saran sistem. Cara hitung PPh voucher tetap.</>,
+    }))) return;
     setBusy(true);
     try {
       const next = await api.post<DocumentDetail>(`/documents/${doc.id}/tax/apply-all`);
-      onChange(next, { kind: "ok", text: "Pajak otomatis berhasil diterapkan ke seluruh bukti." });
+      const check = next.files.filter((f) => f.data?.tax?.base_check).map((f) => f.position);
+      const none = next.files.filter((f) => !f.data?.tax).map((f) => f.position);
+      onChange(next, { kind: none.length ? "warn" : "ok", text: "Saran sistem diterapkan ke seluruh bukti."
+        + (check.length ? ` DPP PPh 23 bukti ${check.join(", ")} diambil dari imbalan jasa yang dibaca AI: cocokkan dengan invoice.` : "")
+        + (none.length ? ` Bukti ${none.join(", ")} belum bisa diisi saran; pilih pajaknya sendiri.` : " Periksa pajak tiap bukti sebelum diajukan.") });
     } catch (e) {
       onNotice({ kind: "error", text: (e as Error).message });
     } finally {
@@ -591,108 +913,132 @@ function DraftEditor({ doc, pos, onPos, onChange, onNotice, onSplit }: {
     }
   }
 
-  const fieldInput = (k: Field) => (
-    <div className="field" key={k}>
-      <label htmlFor={`f-${k}`}>{FIELD_LABEL[k]}</label>
-      <input id={`f-${k}`} className={`input ${flags.has(k) ? "flag" : ""} ${k === "account_no" ? "mono" : ""}`}
-             type={inputType(k)} step={k === "total" ? "0.01" : undefined} list={k === "vendor_name" ? "vendor-options" : undefined}
-             value={fields[k]} onChange={(e) => setFields({ ...fields, [k]: e.target.value })} />
-    </div>
-  );
+  async function openAdd() {
+    if (dirty && !(await askConfirm({
+      title: "Perubahan belum disimpan", danger: true, okLabel: "Lanjutkan tanpa menyimpan",
+      body: "Perubahan pada bukti ini belum disimpan dan akan hilang. Simpan dulu dengan Ctrl+S bila perlu.",
+    }))) return;
+    setAdding(true);
+  }
 
-  return (
-    <section className="card panel" style={blocking.length ? { borderColor: "var(--amber-100)" } : undefined}>
-      <div className="panel-head">
-        <div>
-          <h2>{doc.status === "DRAFT" ? "Draf voucher" : "Perbaiki data"}</h2>
-          <p>{doc.ai_manual ? "Isi atau periksa data tiap bukti sesuai file bukti" : "Periksa data hasil bacaan AI untuk tiap bukti"}, lalu ajukan
-            untuk direview. Finance Reviewer hanya menyetujui atau mengembalikan.</p>
-        </div>
+  /** Cara hitung PPh untuk seluruh voucher (Tahap 21). */
+  async function changeMethod(m: TaxMethod) {
+    const withTax = doc.files.filter((f) => f.data?.tax).length;
+    if (withTax && !(await askConfirm({
+      title: m === "add" ? "PPh ditambahkan ke semua bukti?" : "PPh dipotong dari semua bukti?", okLabel: "Ubah cara hitung",
+      body: <>Cara hitung berlaku untuk <b>semua {doc.files.length} bukti</b>. Nilai PPh tetap; yang berubah total dibayar:
+        {m === "add" ? " jumlah bukti + PPh." : " jumlah bukti − PPh."}</>,
+    }))) return;
+    setBusy(true);
+    try {
+      onChange(await api.put<DocumentDetail>(`/documents/${doc.id}/pph-method`, { method: m }),
+        { kind: "ok", text: `Cara hitung PPh semua bukti: ${m === "add" ? "ditambahkan ke" : "dipotong dari"} jumlah bukti.` });
+    } catch (e) { onNotice({ kind: "error", text: (e as Error).message }); } finally { setBusy(false); }
+  }
+
+  const fix = (g: Gap) => {
+    setShowGaps(false);
+    if (g.pos && g.pos !== file.position) onPos(g.pos);
+    onTab(g.tab);
+    focusField(g.field);
+  };
+
+  const fieldInput = (k: Field) => {
+    const missing = required.includes(k) && isEmpty(fields[k]);
+    return (
+      <div className="field" key={k}>
+        <label htmlFor={`f-${k}`}>{FIELD_LABEL[k]}{required.includes(k) && <span className="req" aria-hidden="true"> *</span>}</label>
+        <input id={`f-${k}`} className={`input ${flags.has(k) || missing ? "flag" : ""} ${k === "account_no" ? "mono" : ""}`}
+               type={inputType(k)} step={k === "total" ? "0.01" : undefined} list={k === "vendor_name" ? "vendor-options" : undefined}
+               aria-invalid={missing || undefined} value={fields[k]} onChange={(e) => setFields({ ...fields, [k]: e.target.value })} />
+        {missing && <small className="error-text">Wajib diisi sebelum mengajukan.</small>}
       </div>
+    );
+  };
 
-      {doc.files.length > 1 && (
-        <div className="tabs" role="tablist" aria-label="Bukti">
-          {doc.files.map((f) => (
-            <button key={f.position} role="tab" aria-selected={f.position === file.position} className={f.position === file.position ? "active" : ""}
-                    disabled={busy} title={f.original_filename}
-                    onClick={() => { if (!dirty || confirm("Perubahan pada bukti ini belum disimpan. Pindah bukti?")) onPos(f.position); }}>
-              Bukti {f.position}{f.data?.manual && <PenLine size={12} aria-label="diisi manual" />}
-              {(!f.data?.tax || noDesc.includes(f.position)) && <span className="tab-dot" title={!f.data?.tax ? "Pajak belum dipilih" : "Uraian belum diisi"} />}
+  const dataTab = (
+    <>
+      <div className="ws-file-meta">
+        <small className="muted">{file.original_filename} · {file.page_count} hal.
+          {file.data?.manual && <> <span className="chip warn"><PenLine size={11} /> diisi manual: AI tidak membaca bukti ini</span></>}</small>
+        <BuktiPages doc={doc} file={file} busy={busy} dirty={dirty} onPos={onPos} onChange={onChange} onNotice={onNotice} onAdd={openAdd} />
+        {doc.ai_enabled !== false && !file.source_format && file.page_count >= 2 && (
+          <div className="actions" style={{ alignItems: "center" }}>
+            <button type="button" className="btn sm" disabled={busy || dirty} onClick={split}
+                    title={dirty ? "Simpan atau batalkan perubahan bukti ini dulu" : "AI memeriksa halaman dan memecah bukti yang berisi beberapa invoice"}>
+              <Scissors /> Pisahkan otomatis (AI)
             </button>
-          ))}
-        </div>
-      )}
-      <small className="muted">{file.original_filename} · {file.page_count} hal.
-        {file.data?.manual && <> <span className="chip warn"><PenLine size={11} /> diisi manual: AI tidak membaca bukti ini</span></>}</small>
-      <BuktiPages doc={doc} file={file} busy={busy} dirty={dirty} onPos={onPos} onChange={onChange} onNotice={onNotice} />
-      {doc.ai_enabled !== false && !file.source_format && file.page_count >= 2 && (
-        <div className="actions" style={{ alignItems: "center" }}>
-          <button type="button" className="btn sm" disabled={busy || dirty} onClick={split}
-                  title={dirty ? "Simpan atau batalkan perubahan bukti ini dulu" : "AI memeriksa halaman dan memecah bukti yang berisi beberapa invoice"}>
-            <Scissors /> Pisahkan otomatis (AI)
-          </button>
-          <small className="muted">Bila file ini berisi beberapa invoice sekaligus. Memakai token AI, jadi hanya dijalankan saat Anda menekan tombol ini.</small>
-        </div>
-      )}
+            <small className="muted">Bila file ini berisi beberapa invoice sekaligus. Memakai token AI, jadi hanya dijalankan saat Anda menekan tombol ini.</small>
+          </div>
+        )}
+      </div>
 
       <Anchor id="data">
         <div className="section-title">Informasi utama</div>
-        <div className="grid-2">{HEADER_FIELDS.map(fieldInput)}</div>
+        <div className="grid-4">{HEADER_FIELDS.map(fieldInput)}</div>
       </Anchor>
 
       {totalOnly ? (
         <Anchor id="uraian">
           <div className="field">
-            <label htmlFor="f-description">Uraian transaksi</label>
+            <label htmlFor="f-description">Uraian transaksi<span className="req" aria-hidden="true"> *</span></label>
             <input id="f-description" className={`input ${isEmpty(description) ? "flag" : ""}`} maxLength={300} value={description}
+                   aria-invalid={isEmpty(description) || undefined}
                    placeholder={defaultDescription({ ...file.data, invoice_no: fields.invoice_no, vendor_name: fields.vendor_name } as FileData)}
                    onChange={(e) => setDescription(e.target.value)} />
-            <small>Dicetak sebagai satu baris di voucher. Bawaan: &quot;Invoice nomor - vendor&quot;, boleh diubah.</small>
+            <small className={isEmpty(description) ? "error-text" : undefined}>
+              {isEmpty(description) ? "Uraian ini dicetak di baris voucher. Isi dulu sebelum mengajukan."
+                : "Dicetak sebagai satu baris di voucher. Bawaan: \"Invoice nomor - vendor\", boleh diubah."}</small>
           </div>
-          {!isEmpty(fields.total) && <small className="muted">Total yang dibayarkan dari invoice ini: <b className="num">{rupiah(fields.total)}</b>.
-            Butuh rincian per barang/jasa? Ganti mode AI di bagian &quot;Mode AI &amp; fitur&quot;.</small>}
+          {!isEmpty(fields.total) && <small className="muted">Total yang dibayarkan dari bukti ini: <b className="num">{rupiah(fields.total)}</b>.
+            Butuh rincian per barang/jasa? Ganti mode AI di tab &quot;Penanda tangan &amp; opsi&quot;.</small>}
         </Anchor>
       ) : (
-      <Anchor id="rincian">
-      <div className="section-title">Rincian barang/jasa</div>
-      <div style={{ overflowX: "auto" }}>
-        <table className="table compact">
-          <thead><tr><th>#</th><th>Uraian</th><th>Qty</th><th>Harga satuan</th><th>Subtotal</th><th /></tr></thead>
-          <tbody>
-            {lines.map((l, i) => {
-              const auto = lineSubtotal(l.qty, l.unit_price);
-              // Subtotal di invoice (hasil baca AI/isian lama) berbeda dengan qty × harga: tampilkan sebagai catatan
-              const differs = auto !== null && l.subtotal !== "" && Math.abs(Number(l.subtotal) - Number(auto)) >= 0.005;
-              return (
-              <tr key={i}>
-                <td>{i + 1}</td>
-                <td><input className="input" value={l.description} onChange={(e) => setLine(i, "description", e.target.value)} aria-label={`Uraian ${i + 1}`} /></td>
-                <td style={{ width: 70 }}><input className="input num" type="number" value={l.qty} onChange={(e) => setLine(i, "qty", e.target.value)} aria-label={`Qty ${i + 1}`} /></td>
-                <td style={{ width: 120 }}><input className="input num" type="number" value={l.unit_price} onChange={(e) => setLine(i, "unit_price", e.target.value)} aria-label={`Harga ${i + 1}`} /></td>
-                <td style={{ width: 140 }}>
-                  {auto !== null ? (
-                    <div className="auto-sub" title="Dihitung otomatis: qty × harga satuan. Kosongkan qty atau harga untuk mengisi subtotal manual.">
-                      <input className="input num" readOnly tabIndex={-1} value={auto} aria-label={`Subtotal ${i + 1} (otomatis)`} />
-                      <span className="chip gray">otomatis</span>
-                      {differs && <small className="warn-text">di invoice {rupiah(l.subtotal)}</small>}
-                    </div>
-                  ) : (
-                    <input className="input num" type="number" value={l.subtotal} onChange={(e) => setLine(i, "subtotal", e.target.value)} aria-label={`Subtotal ${i + 1}`} />
-                  )}
-                </td>
-                <td><button className="btn ghost sm" onClick={() => setLines(lines.filter((_, n) => n !== i))} aria-label={`Hapus baris ${i + 1}`}><Trash2 /></button></td>
-              </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
-      <div className="actions" style={{ justifyContent: "space-between" }}>
-        <button className="btn sm" onClick={() => setLines([...lines, { description: "", qty: "", unit_price: "", subtotal: "" }])}><Plus /> Tambah baris</button>
-        <SumCheck sum={sum} total={fields.total} onMatch={lines.length ? () => setFields({ ...fields, total: String(Math.round(sum * 100) / 100) }) : undefined} />
-      </div>
-      <small className="muted">Subtotal dihitung otomatis dari qty × harga satuan. Untuk harga borongan, kosongkan qty atau harga, lalu isi subtotalnya.</small>
-      </Anchor>
+        <Anchor id="rincian">
+          <div className="section-title">Rincian barang/jasa <span className="muted grid-hint">· Enter = sel berikutnya, Enter di baris terakhir = baris baru</span></div>
+          <div className="grid-wrap">
+            <table className="table compact grid-table">
+              <thead><tr><th style={{ width: 34 }}>#</th><th>Uraian</th><th style={{ width: 80 }}>Qty</th><th style={{ width: 130 }}>Harga satuan</th><th style={{ width: 150 }}>Subtotal</th><th style={{ width: 40 }} /></tr></thead>
+              <tbody>
+                {lines.map((l, i) => {
+                  const auto = lineSubtotal(l.qty, l.unit_price);
+                  // Subtotal di invoice (hasil baca AI/isian lama) berbeda dengan qty × harga: tampilkan sebagai catatan
+                  const differs = auto !== null && l.subtotal !== "" && Math.abs(Number(l.subtotal) - Number(auto)) >= 0.005;
+                  const key = (col: number) => (e: ReactKeyboardEvent<HTMLInputElement>) => gridKey(e, i, col, lines.length, addLine);
+                  return (
+                    <tr key={i}>
+                      <td>{i + 1}</td>
+                      <td><input className="input" data-cell={`${i}-0`} value={l.description} onKeyDown={key(0)} onChange={(e) => setLine(i, "description", e.target.value)} aria-label={`Uraian ${i + 1}`} /></td>
+                      <td><input className="input num" data-cell={`${i}-1`} type="number" value={l.qty} onKeyDown={key(1)} onChange={(e) => setLine(i, "qty", e.target.value)} aria-label={`Qty ${i + 1}`} /></td>
+                      <td><input className="input num" data-cell={`${i}-2`} type="number" value={l.unit_price} onKeyDown={key(2)} onChange={(e) => setLine(i, "unit_price", e.target.value)} aria-label={`Harga ${i + 1}`} /></td>
+                      <td>
+                        {auto !== null ? (
+                          <div className="auto-sub" title="Dihitung otomatis: qty × harga satuan. Kosongkan qty atau harga untuk mengisi subtotal manual.">
+                            <input className="input num" readOnly tabIndex={-1} value={auto} aria-label={`Subtotal ${i + 1} (otomatis)`} />
+                            {differs && <small className="warn-text">di invoice {rupiah(l.subtotal)}</small>}
+                          </div>
+                        ) : (
+                          <input className={`input num${isEmpty(l.subtotal) ? " flag" : ""}`} data-cell={`${i}-3`} type="number" value={l.subtotal}
+                                 onKeyDown={key(3)} onChange={(e) => setLine(i, "subtotal", e.target.value)} aria-label={`Subtotal ${i + 1}`} />
+                        )}
+                      </td>
+                      <td><button className="btn ghost sm icon-btn" tabIndex={-1} onClick={() => setLines(lines.filter((_, n) => n !== i))} aria-label={`Hapus baris ${i + 1}`}><Trash2 /></button></td>
+                    </tr>
+                  );
+                })}
+                <tr className="grid-add-row">
+                  <td colSpan={6}><button type="button" id="grid-add" className="link-btn" onClick={() => { addLine(); setTimeout(() => document.querySelector<HTMLInputElement>(`[data-cell="${lines.length}-0"]`)?.focus(), 30); }}>
+                    <Plus size={13} /> Tambah baris…</button></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <div className="actions" style={{ justifyContent: "flex-end" }}>
+            <SumCheck sum={sum} total={fields.total} onMatch={lines.length ? () => setFields({ ...fields, total: String(Math.round(sum * 100) / 100) }) : undefined} />
+          </div>
+          <small className="muted">Subtotal dihitung otomatis dari qty × harga satuan. Untuk harga borongan, kosongkan qty atau harga, lalu isi subtotalnya.
+            PPN yang tercetak di bukti dicatat sebagai baris biasa dan ikut total bukti.</small>
+        </Anchor>
       )}
 
       {doc.include_account && (
@@ -703,44 +1049,182 @@ function DraftEditor({ doc, pos, onPos, onChange, onNotice, onSplit }: {
           <PaymentChecks doc={doc} file={file} editing onChange={onChange} disabled={busy || dataDirty} />
         </Anchor>
       )}
+    </>
+  );
 
-      <Anchor id="pajak">
-      {doc.files.length > 1 && (
-        <div style={{ marginBottom: "0.75rem", display: "flex", alignItems: "center", gap: "0.75rem", background: "var(--bg-subtle, #f8fafc)", padding: "0.5rem 0.75rem", borderRadius: "6px", border: "1px solid var(--border-color, #e2e8f0)" }}>
-          <button type="button" className="btn sm" disabled={busy || dirty} onClick={applyAllTaxes}
-                  title="Sistem langsung menerapkan rekomendasi potongan PPh & PPN ke semua bukti">
-            <Wand2 size={15} /> Atur pajak otomatis semua bukti {noTax.length > 0 ? `(${noTax.length} bukti belum diatur)` : ""}
+  const taxTab = (
+    <Anchor id="pajak">
+      <div className="tax-methodbar">
+        <b>Cara hitung PPh <span className="muted">· semua bukti</span></b>
+        <MethodPicker value={doc.pph_method ?? "deduct"} onChange={changeMethod} disabled={busy || dirty} compact />
+      </div>
+      <div className="tax-allbar">
+        <button type="button" className="btn sm" disabled={busy || dirty} onClick={applyAllTaxes}
+                title={dirty ? "Simpan perubahan dulu" : "Saran sistem (jenis PPh dan DPP) diterapkan ke setiap bukti"}>
+          <Wand2 size={15} /> Terapkan saran sistem ke semua bukti{noTax.length > 0 ? ` (${noTax.length} belum diatur)` : ""}
+        </button>
+        <small className="muted">{noTax.length > 0 ? `Bukti ${noTax.join(", ")} belum diatur pajaknya.` : "Semua bukti sudah diatur; tombol ini menerapkan ulang saran sistem."}</small>
+      </div>
+      <div className="tax-layout">
+        <TaxPanel key={`${file.position}-${JSON.stringify(file.data?.tax ?? null)}`} doc={doc} file={file} lines={totalOnly ? [] : lines}
+                  total={fields.total} disabled={busy || dataDirty} onDirty={setTaxDirty} onChange={onChange} onNotice={onNotice} />
+        <aside className="tax-side">
+          {dataDirty && <Alert kind="warn">Simpan data bukti ini dulu (Ctrl+S); pajak dihitung dari data yang tersimpan.</Alert>}
+          <TaxPerFile doc={doc} />
+          {noTax.length === 0 && doc.tax_summary && <TaxSummaryBox summary={doc.tax_summary} multi={doc.files.length > 1} />}
+        </aside>
+      </div>
+    </Anchor>
+  );
+
+  const content: Record<FormTab, ReactNode> = {
+    data: dataTab,
+    pajak: taxTab,
+    tabel: (
+      <>
+        <VoucherRowsEditor doc={doc} editable={!busy} onChange={onChange} onDirty={setRowsDirty} activePos={file.position} />
+        <Anchor id="pratinjau"><VoucherPreview doc={doc} stale={dirty || rowsDirty} /></Anchor>
+      </>
+    ),
+    lampiran: <AttachmentsEditor doc={doc} editable={!busy} activePos={file.position} simulate={<SimulationButton docId={doc.id} disabled={busy || dirty} />} />,
+    opsi: panels.opsi,
+    info: panels.info,
+  };
+  const dots: Partial<Record<FormTab, boolean>> = {
+    data: here.some((g) => g.tab === "data"),
+    pajak: here.some((g) => g.tab === "pajak"),
+    info: blocking.length > 0 || blockingGaps.some((g) => g.pos == null),
+  };
+  const submitBlock = dirty ? "Simpan perubahan (data atau pajak) dulu" : blocking.length ? "Bereskan kendala dulu"
+    : noDesc.length ? `Isi uraian transaksi untuk bukti ${noDesc.join(", ")}`
+    : noTax.length ? `Pilih pajak untuk bukti ${noTax.join(", ")}` : blockingGaps.length ? `${blockingGaps.length} hal belum lengkap` : undefined;
+
+  const footer = (
+    <div className="ws-footer sec-anchor" id="sec-kirim">
+      <TotalsBar doc={doc} totals={totals} dirty={dataDirty} />
+      <div className="ws-actions">
+        <span className="gap-anchor">
+          <button type="button" className={`btn sm gap-btn ${blockingGaps.length ? "todo" : "done"}`} onClick={() => setShowGaps(!showGaps)} aria-expanded={showGaps}>
+            {blockingGaps.length ? <>● {blockingGaps.length} hal belum lengkap · Lihat</> : <><CheckCircle2 /> Semua lengkap</>}
           </button>
-          <small className="muted">
-            {noTax.length > 0
-              ? `Terapkan rekomendasi pajak ke ${noTax.length} bukti yang belum diatur.`
-              : "Terapkan ulang rekomendasi pajak ke seluruh bukti."}
-          </small>
-        </div>
-      )}
-      <TaxPanel key={`${file.position}-${JSON.stringify(file.data?.tax ?? null)}`} doc={doc} file={file} lines={totalOnly ? [] : lines}
-                total={fields.total} disabled={busy || dataDirty} onDirty={setTaxDirty} onChange={onChange} onNotice={onNotice} />
-      {noTax.length > 0
-        ? <p className="muted" style={{ margin: 0 }}>Pajak belum dipilih untuk bukti {noTax.join(", ")}; total dibayarkan dihitung setelah dipilih.</p>
-        : doc.tax_summary && <TaxSummaryBox summary={doc.tax_summary} multi={doc.files.length > 1} />}
-      </Anchor>
-
-      <Anchor id="pratinjau">
-        <VoucherPreview doc={doc} stale={dirty} />
-      </Anchor>
-
-      <div className="decision sec-anchor" id="sec-kirim">
+          {showGaps && <GapList doc={doc} gaps={gaps} onFix={fix} onClose={() => setShowGaps(false)} />}
+        </span>
         {dataDirty && <button className="btn" disabled={busy} onClick={resetData}><Undo2 /> Batalkan</button>}
-        {dataDirty && <span className="unsaved-hint">Ada perubahan yang belum disimpan</span>}
-        <button className={`btn${dataDirty ? " primary" : ""}`} disabled={busy || !dataDirty} onClick={save}><Save /> Simpan bukti {file.position}</button>
+        <button className={`btn${dataDirty ? " primary" : ""}`} disabled={busy || !dataDirty} onClick={save} title="Ctrl+S">
+          <Save /> Simpan bukti {file.position} <kbd>Ctrl+S</kbd>
+        </button>
         <SimulationButton docId={doc.id} disabled={busy || dirty} />
-        <button className={`btn${dataDirty ? "" : " primary"}`} onClick={submit} disabled={busy || dirty || blocking.length > 0 || noTax.length > 0 || noDesc.length > 0}
-                title={dirty ? "Simpan perubahan (data atau pajak) dulu" : blocking.length ? "Bereskan kendala dulu"
-                  : noDesc.length ? `Isi uraian transaksi untuk bukti ${noDesc.join(", ")}`
-                  : noTax.length ? `Pilih pajak untuk bukti ${noTax.join(", ")}` : undefined}>
-          <Send /> Ajukan untuk Direview
+        <button className={`btn${dataDirty ? "" : " primary"}`} onClick={submit}
+                disabled={busy || dirty || blocking.length > 0 || noTax.length > 0 || noDesc.length > 0 || blockingGaps.length > 0}
+                title={submitBlock}>
+          <Send /> Ajukan untuk direview{blockingGaps.length ? ` · ${blockingGaps.length} hal belum lengkap` : ""}
         </button>
       </div>
+    </div>
+  );
+
+  return (
+    <>
+      <FormFrame tab={tab} onTab={onTab} dots={dots} previewSwitch={previewSwitch} content={content} footer={footer}
+                 fileTabs={<FileTabs doc={doc} pos={file.position} onPos={onPos} mark={(f) => <FileMark gaps={fileGaps(f.position)} />}
+                                     summary={<>{ready} dari {doc.files.length} bukti siap diajukan</>} onAdd={busy ? undefined : openAdd} />} />
+      {adding && (
+        <AddProofModal doc={doc} file={file} onClose={() => setAdding(false)}
+                       onSaved={(next, position, notice) => {
+                         setAdding(false); onChange(next, notice);
+                         if (position) setTimeout(() => onPos(position), 0);  // tab bukti baru muncul setelah render
+                       }} />
+      )}
+    </>
+  );
+}
+
+/** Kerangka yang sama untuk Finance Reviewer dan pengguna lain: data hanya dibaca; tab bukti menandai sudah/belum
+ *  dilihat supaya tidak ada bukti yang terlewat; footer berisi keputusan Setujui/Kembalikan. */
+function ReadOnlyForm({ doc, pos, onPos, tab, onTab, onChange, onNotice, panels, previewSwitch, canReview }: WorkspaceProps & { canReview: boolean }) {
+  const file = doc.files.find((f) => f.position === pos) ?? doc.files[0];
+  const [seen, setSeen] = useState<Set<number>>(() => new Set([file.position]));
+  useEffect(() => { setSeen((s) => (s.has(file.position) ? s : new Set(s).add(file.position))); }, [file.position]);
+  const hasVoucher = doc.status === "AMIGA_REVIEWED" || doc.status === "SENT_TO_CLIENT";
+  const totals = liveTotals(doc, file.position, null, null);
+  const content: Record<FormTab, ReactNode> = {
+    data: <Anchor id="data"><FileReadOnly doc={doc} file={file} onChange={onChange} /></Anchor>,
+    pajak: (
+      <div className="tax-layout">
+        <div className="tax-panel">
+          <div className="section-title">Pajak</div>
+          {doc.tax_summary ? <TaxSummaryBox summary={doc.tax_summary} multi={doc.files.length > 1} /> : <p className="muted">Belum ada pajak.</p>}
+        </div>
+        <aside className="tax-side"><TaxPerFile doc={doc} /></aside>
+      </div>
+    ),
+    tabel: (
+      <>
+        <VoucherRowsEditor doc={doc} editable={false} onChange={onChange} activePos={file.position} />
+        {!hasVoucher && doc.status !== "CANCELLED" && <VoucherPreview doc={doc} stale={false} />}
+      </>
+    ),
+    lampiran: <AttachmentsEditor doc={doc} editable={false} activePos={file.position} />,
+    opsi: panels.opsi,
+    info: panels.info,
+  };
+  const unseen = doc.files.filter((f) => !seen.has(f.position)).length;
+  const footer = (
+    <div className="ws-footer">
+      <TotalsBar doc={doc} totals={totals} dirty={false} />
+      <div className="ws-actions">
+        {doc.extraction && doc.status !== "CANCELLED" && !hasVoucher && <SimulationButton docId={doc.id} />}
+        {canReview && <Anchor id="keputusan"><ReviewDecision doc={doc} onChange={onChange} onNotice={onNotice} unseen={unseen} /></Anchor>}
+      </div>
+    </div>
+  );
+  return (
+    <FormFrame tab={tab} onTab={onTab} dots={{ info: doc.issues.some((i) => !SOFT.has(i.code)) }} previewSwitch={previewSwitch}
+               content={content} footer={footer}
+               fileTabs={<FileTabs doc={doc} pos={file.position} onPos={onPos}
+                                   mark={(f) => seen.has(f.position)
+                                     ? <span className="file-mark done"><CheckCircle2 size={13} aria-hidden="true" /> dilihat</span>
+                                     : <span className="file-mark idle">○ belum dilihat</span>}
+                                   summary={unseen ? <>{unseen} bukti belum dilihat</> : <>Semua bukti sudah dilihat</>} />} />
+  );
+}
+
+/** Data satu bukti, baca saja: kolom utama, rincian beserta PPh per baris, dan cara hitung PPh. */
+function FileReadOnly({ doc, file, onChange }: { doc: DocumentDetail; file: DocFile; onChange: (d: DocumentDetail, n?: Notice) => void }) {
+  const data = file.data;
+  const ex = doc.extraction;
+  const flags = flagged(doc.issues);
+  // Data lama tanpa data per bukti: pakai hasil ekstraksi gabungan
+  const value = (k: Field) => (data ? data[k] : ex?.[k]) ?? null;
+  const showAccount = doc.include_account || (!isTotalOnly(doc) && PAYMENT_FIELDS.some((k) => !isEmpty(value(k))));
+  const fields = showAccount ? ALL_FIELDS : HEADER_FIELDS;
+  const t = data?.tax;
+  const total = Number(value("total")) || 0;
+  const amount = Number(t?.amount) || 0;
+  return (
+    <section className="ro-data">
+      <div className="section-title">Bukti {file.position} · {file.original_filename}</div>
+      <dl className="meta">
+        {isTotalOnly(doc) && data?.description && <><dt>Uraian</dt><dd>{data.description}</dd></>}
+        {fields.map((k) => (
+          <FieldView key={k} label={FIELD_LABEL[k]} flag={flags.has(k)} pic={k in doc.pic_overrides}
+                     value={k === "total" ? rupiah(value(k)) : k === "invoice_date" ? tanggal(value(k)) : value(k) ?? "-"} />
+        ))}
+      </dl>
+      {!isTotalOnly(doc) && (
+        <LinesTable lines={data ? dataLines(data) : toLines(ex)} total={value("total")} pphNames={pphNames(doc)} />
+      )}
+      {t && (
+        <p className="tax-hint">
+          {t.code === "NONE" && t.mode !== "line" ? <>Pajak: <b>tanpa PPh</b></> : <>
+            Cara hitung PPh: <b>{t.method === "add" ? "ditambahkan ke jumlah bukti" : "dipotong dari jumlah bukti"}</b>
+            {amount > 0 && <> · <span className="num">{rupiah(total)} {t.method === "add" ? "+" : "−"} {rupiah(amount)} = <b>{rupiah(t.method === "add" ? total + amount : total - amount)}</b></span></>}
+          </>}
+          {t.base_check && <> <span className="chip warn">DPP dari imbalan jasa yang dibaca AI, cocokkan dengan invoice</span></>}
+          {(t.from_table || t.groups?.some((g) => g.manual)) && <> <span className="chip warn">nominal PPh diubah PIC</span></>}
+        </p>
+      )}
+      <PaymentChecks doc={doc} onChange={onChange} />
     </section>
   );
 }
@@ -793,9 +1277,9 @@ function SimulationButton({ docId, disabled }: { docId: string; disabled?: boole
   );
 }
 
-/** Keputusan Finance Reviewer: Setujui atau Kembalikan ke PIC; reviewer tidak mengedit data (feedback owner). */
-function ReviewDecision({ doc, onChange, onNotice }: {
-  doc: DocumentDetail; onChange: (d: DocumentDetail, n?: Notice) => void; onNotice: (n: Notice) => void;
+/** Keputusan Finance Reviewer di footer: Setujui atau Kembalikan ke PIC; reviewer tidak mengedit data (feedback owner). */
+function ReviewDecision({ doc, onChange, onNotice, unseen = 0 }: {
+  doc: DocumentDetail; onChange: (d: DocumentDetail, n?: Notice) => void; onNotice: (n: Notice) => void; unseen?: number;
 }) {
   const [busy, setBusy] = useState(false);
   const [returning, setReturning] = useState(false);
@@ -829,13 +1313,7 @@ function ReviewDecision({ doc, onChange, onNotice }: {
   }
 
   return (
-    <section className="card panel">
-      <div className="panel-head">
-        <div>
-          <h2>Keputusan reviewer</h2>
-          <p>Ada yang salah, termasuk salah ketik kecil? Kembalikan ke PIC dengan alasan yang jelas.</p>
-        </div>
-      </div>
+    <div className="review-decision">
       {needsConfirm && (
         <div className="account-confirm">
           <label className="toggle" style={{ alignItems: "flex-start" }}>
@@ -848,12 +1326,14 @@ function ReviewDecision({ doc, onChange, onNotice }: {
                  onChange={(e) => setAccountNote(e.target.value)} maxLength={500} aria-label="Catatan pengecekan rekening" />
         </div>
       )}
-      <div className="decision">
-        <button className="btn danger" disabled={busy} onClick={() => setReturning(true)}>Kembalikan ke PIC</button>
+      <div className="actions">
+        <button className="btn danger" disabled={busy} onClick={() => setReturning(true)}
+                title="Ada yang salah, termasuk salah ketik kecil? Kembalikan ke PIC dengan alasan yang jelas.">Kembalikan ke PIC</button>
         <button className="btn success" onClick={approve}
                 disabled={busy || open.length > 0 || (needsConfirm && !accountConfirmed)}
-                title={open.length ? "Masih ada kendala" : needsConfirm && !accountConfirmed ? "Konfirmasi pengecekan rekening dulu" : undefined}>
-          <CheckCircle2 /> Setujui
+                title={open.length ? "Masih ada kendala" : needsConfirm && !accountConfirmed ? "Konfirmasi pengecekan rekening dulu"
+                  : unseen ? `${unseen} bukti belum dilihat` : undefined}>
+          <CheckCircle2 /> Setujui voucher
         </button>
       </div>
 
@@ -867,7 +1347,7 @@ function ReviewDecision({ doc, onChange, onNotice }: {
                        onChange(next, { kind: "info", text: "Dokumen dikembalikan ke PIC (EXCEPTION · RETURNED_BY_REVIEWER)." });
                      }} />
       )}
-    </section>
+    </div>
   );
 }
 
@@ -910,8 +1390,8 @@ function DismissDuplicate({ id, onDone }: { id: string; onDone: (d: DocumentDeta
 
 /** Kartu mode isi manual: AI dimatikan atau bermasalah, jadi data invoice diisi PIC dari file bukti.
  *  Dokumen tetap draf yang bisa diproses seperti biasa, bukan dokumen rusak. */
-function ManualEntryCard({ doc, canEdit, canRetry, onRetry }: {
-  doc: DocumentDetail; canEdit: boolean; canRetry: boolean; onRetry: () => void;
+function ManualEntryCard({ doc, canEdit, canRetry, onRetry, onStart }: {
+  doc: DocumentDetail; canEdit: boolean; canRetry: boolean; onRetry: () => void; onStart?: () => void;
 }) {
   const m = doc.ai_manual!;
   const missing = doc.issues.some((i) => i.code === "MISSING_EVIDENCE");
@@ -937,14 +1417,14 @@ function ManualEntryCard({ doc, canEdit, canRetry, onRetry }: {
       <p>{missing ? m.message : "Data bukti yang tidak terbaca AI sudah Anda lengkapi. Lanjutkan seperti biasa: pilih pajak, cek simulasi voucher, lalu kirim ke reviewer."}</p>
       {missing && (
         <ol className="manual-steps">
-          <li>Buka file bukti di panel kiri{doc.files.length > 1 ? " (pilih tab bukti yang ditandai pensil)" : ""}.</li>
+          <li>Buka file bukti di pratinjau{doc.files.length > 1 ? " (pilih tab bukti yang ditandai pensil)" : ""}.</li>
           <li>Isi informasi utama, rincian barang/jasa, dan data pembayaran, lalu simpan.</li>
           <li>Pilih pajak dan kirim ke reviewer seperti biasa.</li>
         </ol>
       )}
       {(missing || canRetry) && (
         <div className="actions">
-          {missing && <button className="btn primary" onClick={() => jumpTo("data")}><PenLine /> Mulai isi data</button>}
+          {missing && <button className="btn primary" onClick={onStart ?? (() => jumpTo("data"))}><PenLine /> Mulai isi data</button>}
           {canRetry && !off && <button className="btn" onClick={onRetry}><RotateCcw /> Coba baca ulang dengan AI</button>}
         </div>
       )}
@@ -1103,19 +1583,26 @@ function VendorOptions({ clientId }: { clientId: string }) {
 
 /** Rentang halaman bukti dari PDF unggahan (Tahap 15): satu PDF bisa berisi beberapa invoice. PIC bisa mengubah
  *  rentang halaman, menambah bukti dari halaman yang terlewat AI, atau menghapus bukti yang keliru. */
-function BuktiPages({ doc, file, busy, dirty, onPos, onChange, onNotice }: {
+function BuktiPages({ doc, file, busy, dirty, onPos, onChange, onNotice, onAdd }: {
   doc: DocumentDetail; file: DocFile; busy: boolean; dirty: boolean; onPos: (p: number) => void;
-  onChange: (d: DocumentDetail, n?: Notice) => void; onNotice: (n: Notice) => void;
+  onChange: (d: DocumentDetail, n?: Notice) => void; onNotice: (n: Notice) => void; onAdd: () => void;
 }) {
-  const [modal, setModal] = useState<"pages" | "add" | null>(null);
+  const [modal, setModal] = useState<"pages" | null>(null);
   const pages = file.upload_pages ?? file.page_count;
   const from = file.page_from ?? 1;
   const to = file.page_to ?? pages;
   const label = from === to ? `hal. ${from}` : `hal. ${from}–${to}`;
-  const guard = () => !dirty || confirm("Perubahan pada bukti ini belum disimpan dan akan hilang. Lanjutkan?");
+  const guard = async () => !dirty || askConfirm({
+    title: "Perubahan belum disimpan", danger: true, okLabel: "Lanjutkan tanpa menyimpan",
+    body: "Perubahan pada bukti ini belum disimpan dan akan hilang.",
+  });
 
   async function remove() {
-    if (!guard() || !confirm(`Hapus bukti ${file.position} (${file.original_filename}) dari voucher ini? Halaman PDF-nya tetap dilampirkan bila masih dipakai bukti lain.`)) return;
+    if (!(await guard()) || !(await askConfirm({
+      title: `Hapus bukti ${file.position}?`, danger: true, okLabel: "Hapus bukti",
+      body: <>Bukti {file.position} ({file.original_filename}) dihapus dari voucher ini. Halaman PDF-nya tetap dilampirkan bila
+        masih dipakai bukti lain.</>,
+    }))) return;
     try {
       const next = await api.del<DocumentDetail>(`/documents/${doc.id}/files/${file.position}`);
       onPos(Math.min(file.position, next.files.length));
@@ -1127,17 +1614,95 @@ function BuktiPages({ doc, file, busy, dirty, onPos, onChange, onNotice }: {
     <div className="bukti-pages">
       <span className="muted">Halaman bukti: <b>{label}</b> dari {pages} hal. {file.upload_name ?? file.original_filename}</span>
       <div className="actions">
-        {pages > 1 && <button type="button" className="btn sm" disabled={busy} onClick={() => guard() && setModal("pages")}><ListOrdered /> Ubah halaman</button>}
-        <button type="button" className="btn sm" disabled={busy} onClick={() => guard() && setModal("add")}><Plus /> Tambah bukti</button>
+        {pages > 1 && <button type="button" className="btn sm" disabled={busy} onClick={async () => { if (await guard()) setModal("pages"); }}><ListOrdered /> Ubah halaman</button>}
+        <button type="button" className="btn sm" disabled={busy} onClick={onAdd}><Plus /> Tambah bukti</button>
         {doc.files.length > 1 && <button type="button" className="btn ghost sm" disabled={busy} onClick={remove}><Trash2 /> Hapus bukti</button>}
       </div>
       {modal && (
-        <PageRangeModal doc={doc} file={file} add={modal === "add"} pages={pages}
-                        start={modal === "add" ? { from: to, to } : { from, to }}
+        <PageRangeModal doc={doc} file={file} add={false} pages={pages} start={{ from, to }}
                         onClose={() => setModal(null)}
                         onSaved={(next, position, text) => { setModal(null); if (position) onPos(position); onChange(next, { kind: "ok", text }); }} />
       )}
     </div>
+  );
+}
+
+/** Tahap 21: tambah bukti di draf. Unggah file baru (dibaca AI atau diisi sendiri), atau ambil dari halaman PDF yang
+ *  sudah diunggah (alur lama "Tambah bukti"). */
+function AddProofModal({ doc, file, onClose, onSaved }: {
+  doc: DocumentDetail; file: DocFile; onClose: () => void;
+  onSaved: (next: DocumentDetail, position: number | null, notice: Notice) => void;
+}) {
+  const [source, setSource] = useState<"upload" | "pages">("upload");
+  const [files, setFiles] = useState<File[]>([]);
+  const [readAi, setReadAi] = useState(doc.ai_enabled !== false);
+  const [over, setOver] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const pages = file.upload_pages ?? file.page_count;
+  const add = (list: FileList | null) => setFiles((fs) => [...fs, ...Array.from(list ?? [])]);
+
+  async function upload() {
+    setBusy(true); setError(null);
+    const form = new FormData();
+    files.forEach((f) => form.append("files", f));
+    form.set("read_ai", String(readAi));
+    try {
+      const next = await api.post<DocumentDetail>(`/documents/${doc.id}/uploads`, form);
+      const first = doc.files.length + 1;
+      onSaved(next, readAi ? null : first, {
+        kind: readAi ? "info" : "ok",
+        text: readAi ? `${files.length} bukti ditambahkan. AI sedang membacanya; bukti lain tidak berubah.`
+          : `${files.length} bukti ditambahkan sebagai bukti ${first}${files.length > 1 ? `–${first + files.length - 1}` : ""}. Isi datanya.`,
+      });
+    } catch (e) { setError((e as Error).message); setBusy(false); }
+  }
+
+  if (source === "pages") {
+    return (
+      <PageRangeModal doc={doc} file={file} add pages={pages} start={{ from: file.page_to ?? pages, to: file.page_to ?? pages }}
+                      onClose={onClose} onSaved={(next, position, text) => onSaved(next, position, { kind: "ok", text })} />
+    );
+  }
+  return (
+    <Modal title="Tambah bukti" onClose={onClose}>
+      <div className="seg" role="radiogroup" aria-label="Sumber bukti">
+        <button type="button" role="radio" aria-checked className="active">Unggah file baru</button>
+        <button type="button" role="radio" aria-checked={false} onClick={() => setSource("pages")}>Ambil dari halaman PDF yang ada</button>
+      </div>
+      {error && <Alert>{error}</Alert>}
+      {files.length > 0 && (
+        <ul className="file-list">
+          {files.map((f, i) => (
+            <li key={`${f.name}-${i}`}>
+              <FileText /><span className="name">{f.name}</span>
+              <button type="button" className="btn ghost sm icon-btn" aria-label={`Hapus ${f.name}`} disabled={busy}
+                      onClick={() => setFiles(files.filter((_, n) => n !== i))}><X /></button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className={`drop ${over ? "over" : ""}`} onClick={() => input.current?.click()} role="button" tabIndex={0}
+           onKeyDown={(e) => e.key === "Enter" && input.current?.click()}
+           onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)}
+           onDrop={(e) => { e.preventDefault(); setOver(false); add(e.dataTransfer.files); }}>
+        <UploadCloud />
+        <div style={{ marginTop: 6 }}>Seret file PDF atau foto bukti ke sini atau <b>ketuk untuk memilih</b></div>
+        <small className="muted">Mis. kuitansi biaya admin yang menyusul. Bukti baru ditaruh di urutan terakhir; data bukti lain tidak berubah.</small>
+      </div>
+      <input ref={input} type="file" accept={ACCEPT} multiple hidden onChange={(e) => { add(e.target.files); e.target.value = ""; }} />
+      <label className="toggle">
+        <input type="checkbox" checked={readAi} disabled={doc.ai_enabled === false} onChange={(e) => setReadAi(e.target.checked)} />
+        Baca dengan AI <span className="muted">· {doc.ai_enabled === false ? "AI sedang tidak aktif, isi datanya sendiri" : "hanya bukti baru yang dibaca"}</span>
+      </label>
+      <div className="actions" style={{ justifyContent: "flex-end" }}>
+        <button type="button" className="btn" onClick={onClose} disabled={busy}>Batal</button>
+        <button type="button" className="btn primary" disabled={busy || !files.length} onClick={upload}>
+          <UploadCloud /> {busy ? "Mengunggah…" : `Tambahkan ${files.length || ""} bukti`}
+        </button>
+      </div>
+    </Modal>
   );
 }
 
@@ -1362,12 +1927,12 @@ function OptionsPanel({ doc, onChange, onNotice }: {
     }
   }
 
-  function switchMode(next: ExtractionMode) {
+  async function switchMode(next: ExtractionMode) {
     if (next === mode) return;
     const ask = next === "ITEMIZED"
       ? "AI akan membaca rincian barang/jasa dari setiap bukti. Data utama, uraian, dan pajak tetap. Lanjutkan?"
       : "Rincian barang/jasa disembunyikan dan voucher berisi 1 baris per invoice. Total tetap; PPh per baris perlu dipilih ulang. Lanjutkan?";
-    if (!confirm(ask)) return;
+    if (!(await askConfirm({ title: next === "ITEMIZED" ? "Ganti ke mode rincian?" : "Ganti ke mode total saja?", body: ask, okLabel: "Ganti mode" }))) return;
     void put({ extraction_mode: next }, next === "ITEMIZED" ? "AI sedang membaca rincian barang/jasa." : "Mode diganti ke total saja.");
   }
 
@@ -1387,7 +1952,7 @@ function OptionsPanel({ doc, onChange, onNotice }: {
         <input type="checkbox" checked={doc.auto_tax !== false} disabled={busy}
                onChange={(e) => put({ auto_tax: e.target.checked },
                                     e.target.checked ? "Pajak otomatis diaktifkan dan diterapkan ke semua bukti." : "Pajak otomatis dinonaktifkan. Anda dapat mengatur pajak secara manual.")} />
-        <span>Atur pajak secara otomatis <span className="muted">· otomatis menerapkan rekomendasi potongan PPh &amp; PPN</span></span>
+        <span>Atur pajak secara otomatis <span className="muted">· otomatis menerapkan saran PPh sistem ke setiap bukti</span></span>
       </label>
       <label className="toggle">
         <input type="checkbox" checked={Boolean(doc.include_account)} disabled={busy}

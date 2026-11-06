@@ -97,7 +97,8 @@ def test_pic_uploads_invoice_and_gets_processing_result(bot):
     [doc] = _documents()
     assert doc.status.value == "DRAFT" and doc.auto_tax is True
     labels = [label for row in bot[1].buttons for label, _ in row]
-    assert labels == ["📤 Ajukan ke reviewer", "✏️ Pajak bukti 1", "📝 Uraian bukti 1", "📄 Simulasi voucher (PDF)"]
+    assert labels == ["📤 Ajukan ke reviewer", "● ➖ PPh dikurangi", "➕ PPh ditambahkan", "✏️ Pajak bukti 1",
+                      "📝 Uraian bukti 1", "📄 Simulasi voucher (PDF)"]
     reply = _click(bot, chat, f"sub:{doc.id}")
     assert "dikirim ke Finance Reviewer" in reply and "Dibayarkan" in reply
 
@@ -237,9 +238,18 @@ def test_pic_reviews_and_changes_tax_description_and_preview_in_chat(bot, extrac
     assert "PPh: PPh 23 (Rp 900.000 x 2%) = −Rp 18.000" in result and "Alasan AI:" in result
     assert "Dibayarkan: Rp 882.000" in result
 
+    # Cara hitung PPh untuk seluruh voucher (Tahap 21): tombol di ringkasan
+    labels = [label for row in bot[1].buttons for label, _ in row]
+    assert "● ➖ PPh dikurangi" in labels and "➕ PPh ditambahkan" in labels
+    added = _click(bot, chat, f"pm:{doc.id}:add")
+    assert "Cara hitung PPh (semua bukti): ditambahkan ke jumlah bukti" in added
+    assert "= +Rp 18.000 (ditambahkan ke jumlah bukti)" in added and "Dibayarkan: Rp 918.000" in added
+    assert "● ➕ PPh ditambahkan" in [label for row in bot[1].buttons for label, _ in row]
+    _click(bot, chat, f"pm:{doc.id}:deduct")
+
     # Ubah pajak bukti 1 → tanpa potongan
     menu = _click(bot, chat, f"tc:{doc.id}:1")
-    assert "Pilih jenis potongan PPh untuk bukti 1" in menu
+    assert "Pilih jenis PPh untuk bukti 1" in menu and "dipotong dari jumlah bukti" in menu
     labels = [label for row in bot[1].buttons for label, _ in row]
     assert "● PPh 23 (2%)" in labels and "Tanpa potongan" in labels and labels[-1] == "↩️ Kembali"
     changed = _click(bot, chat, f"ts:{doc.id}:1:NONE")

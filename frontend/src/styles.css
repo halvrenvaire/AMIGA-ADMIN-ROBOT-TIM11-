@@ -4143,7 +4143,7 @@ textarea.input {
   padding-top: 10px;
 }
 
-/* PPN dan PPh per baris (Tahap 9) */
+/* PPh per baris (Tahap 9) */
 .tax-sub {
   display: flex;
   flex-direction: column;
@@ -5627,5 +5627,1242 @@ small.block {
 
   .tour-btn.pulse::after {
     animation: none;
+  }
+}
+/* ===== Tahap 20: layar pengisian ala Accurate ===== */
+
+/* Layar penuh: sidebar dan topbar aplikasi disembunyikan, form memenuhi layar */
+body.focus-mode .side,
+body.focus-mode .top,
+body.focus-mode .side-backdrop {
+  display: none;
+}
+
+body.focus-mode .content {
+  padding: 10px 14px 0;
+  gap: 10px;
+}
+
+.focus-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 6px 12px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+}
+
+.focus-bar .focus-keys {
+  margin-left: auto;
+  font-size: 12px;
+}
+
+/* Bukti berdampingan + form */
+.ws {
+  display: grid;
+  gap: 14px;
+  align-items: start;
+}
+
+.ws-dock {
+  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+}
+
+.ws-solo {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.ws-pdf .pdf-head {
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.ws-pdf .pdf-head b {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+body.focus-mode .pdf-pane {
+  top: 10px;
+  height: calc(100vh - 20px);
+}
+
+.ws-form {
+  min-width: 0;
+}
+
+.ws-card {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: visible;
+}
+
+.ws-files {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 8px 16px 0;
+  background: var(--surface-muted, var(--gray-50));
+  border-bottom: 1px solid var(--line-soft);
+  border-radius: var(--radius) var(--radius) 0 0;
+}
+
+.ws-files .tabs {
+  border-bottom: 0;
+}
+
+.ws-files .tabs button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ws-files .tabs button.active {
+  background: var(--surface);
+  border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+}
+
+.ws-files-sum {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--fg-3);
+}
+
+.file-mark {
+  font-size: 11.5px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.file-mark.done {
+  color: var(--teal);
+}
+
+.file-mark.todo {
+  color: var(--red);
+}
+
+.file-mark.idle {
+  color: var(--fg-3);
+  font-weight: 500;
+}
+
+.ws-tabs-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.ws-tabs-row .ws-tabs {
+  border-bottom: 0;
+  flex: 1 1 auto;
+}
+
+.ws-tabs button {
+  padding: 11px 12px;
+}
+
+.tab-dot.red {
+  background: var(--red);
+}
+
+.ws-preview-ctl {
+  margin-left: auto;
+  padding: 6px 0;
+}
+
+.seg.sm button {
+  padding: 4px 10px;
+  font-size: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.ws-content {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px;
+  min-width: 0;
+}
+
+.ws-content[hidden] {
+  display: none;
+}
+
+.ws-file-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-bottom: 12px;
+  border-bottom: 1px dashed var(--line-soft);
+}
+
+.grid-4 {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.req {
+  color: var(--red);
+}
+
+.grid-hint {
+  text-transform: none;
+  letter-spacing: 0;
+  font-weight: 400;
+}
+
+.grid-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+}
+
+.grid-table td {
+  padding: 2px 4px !important;
+}
+
+.grid-table .input {
+  border-color: transparent;
+  border-radius: 4px;
+  background: transparent;
+}
+
+.grid-table .input:focus {
+  border-color: var(--primary);
+  background: var(--surface);
+}
+
+.grid-table .input.flag {
+  border-color: var(--red);
+}
+
+.grid-table tbody tr:hover {
+  background: var(--surface-hover, var(--gray-50));
+}
+
+.grid-add-row td {
+  padding: 8px 10px !important;
+}
+
+kbd {
+  font: 11px var(--font);
+  padding: 1px 5px;
+  border: 1px solid var(--line);
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  color: var(--fg-3);
+  margin-left: 4px;
+}
+
+.btn.primary kbd {
+  color: inherit;
+  border-color: rgba(255, 255, 255, 0.5);
+}
+
+/* Footer lengket: total dihitung ulang saat mengetik (U1), tombol utama selalu terlihat */
+.ws-footer {
+  position: sticky;
+  bottom: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  flex-wrap: wrap;
+  padding: 10px 16px;
+  padding-right: 96px;
+  background: var(--surface);
+  border-top: 1px solid var(--line);
+  border-radius: 0 0 var(--radius) var(--radius);
+  box-shadow: 0 -6px 16px rgba(15, 23, 42, 0.06);
+}
+
+.ws-footer.sec-anchor {
+  flex-direction: row;
+}
+
+.ws-totals {
+  display: flex;
+  align-items: baseline;
+  gap: 6px 16px;
+  flex-wrap: wrap;
+  font-size: 13px;
+  color: var(--fg-2);
+}
+
+.ws-totals b {
+  color: var(--fg);
+}
+
+.ws-paid {
+  font-size: 14.5px;
+}
+
+.ws-paid b {
+  color: var(--primary);
+}
+
+.ws-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ws-actions .sec-anchor {
+  flex-direction: row;
+}
+
+.gap-anchor {
+  position: relative;
+}
+
+.gap-btn.todo {
+  color: var(--red);
+  border-color: var(--red-100, var(--red));
+  background: var(--red-50);
+}
+
+.gap-btn.done {
+  color: var(--teal);
+}
+
+.gap-pop {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 0;
+  z-index: 30;
+  width: min(420px, calc(100vw - 32px));
+  max-height: 60vh;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-pop);
+}
+
+.gap-head,
+.gap-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.gap-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--red-50);
+  font-size: 13px;
+}
+
+.gap-group.soft {
+  background: var(--amber-50);
+}
+
+.gap-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.gap-row>span:nth-child(2) {
+  flex: 1;
+}
+
+.gap-dot {
+  color: var(--red);
+  font-size: 10px;
+}
+
+.review-decision {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ro-data {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* Pratinjau bukti: zoom, pas lebar, putar (U4) */
+.proof-viewer {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: 100%;
+}
+
+.proof-tools {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.proof-zoom {
+  min-width: 44px;
+  text-align: center;
+  font-size: 12px;
+}
+
+.proof-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  background: #525659;
+}
+
+.proof-box {
+  position: relative;
+  min-width: 100%;
+  min-height: 100%;
+}
+
+.proof-turn {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 100%;
+  height: 100%;
+  transform-origin: center;
+}
+
+.proof-turn iframe {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  display: block;
+  background: #525659;
+}
+
+.ws-pdf .pdf-body {
+  min-height: 0;
+}
+
+/* Pop up bukti: geser, ubah ukuran, perkecil jadi kapsul */
+.proof-float {
+  position: fixed;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+  box-shadow: var(--shadow-pop);
+}
+
+.proof-float-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px 6px 12px;
+  background: var(--surface-muted, var(--gray-50));
+  border-bottom: 1px solid var(--line);
+  cursor: move;
+  touch-action: none;
+  user-select: none;
+}
+
+.proof-float-head b {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+}
+
+.proof-float-head .actions {
+  gap: 2px;
+  flex-wrap: nowrap;
+}
+
+.proof-resize {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 18px;
+  height: 18px;
+  cursor: nwse-resize;
+  touch-action: none;
+  background: linear-gradient(135deg, transparent 50%, var(--fg-3) 50%, var(--fg-3) 58%, transparent 58%, transparent 70%, var(--fg-3) 70%, var(--fg-3) 78%, transparent 78%);
+}
+
+.proof-pill {
+  position: fixed;
+  right: 24px;
+  top: 72px;
+  z-index: 60;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--fg);
+  font: inherit;
+  font-size: 13px;
+  box-shadow: var(--shadow-pop);
+  cursor: pointer;
+}
+
+/* Jendela bukti terpisah (monitor kedua) */
+.proof-window {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  gap: 0;
+  background: var(--bg);
+}
+
+.proof-window-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 8px 14px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+
+.proof-window-head .actions {
+  margin: 0 auto;
+  align-items: center;
+}
+
+.proof-link {
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.proof-link.on {
+  color: var(--teal);
+}
+
+.proof-link.off {
+  color: var(--fg-3);
+}
+
+/* Panel pajak: cara hitung PPh per bukti */
+.tax-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.method-cards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.method-card {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  text-align: left;
+  padding: 10px 12px;
+  border: 1.5px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--fg);
+  font: inherit;
+  cursor: pointer;
+}
+
+.method-card.active {
+  border-color: var(--primary);
+  background: var(--primary-50);
+}
+
+.method-card:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.method-title {
+  font-weight: 700;
+}
+
+.method-formula {
+  font-size: 13px;
+  color: var(--fg-2);
+}
+
+.method-card small {
+  color: var(--fg-3);
+  font-size: 12px;
+}
+
+.tax-result {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--gray-50);
+  font-size: 13.5px;
+}
+
+.tax-result-paid b {
+  color: var(--primary);
+}
+
+.tax-allbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 8px 12px;
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius-sm);
+  background: var(--gray-50);
+}
+
+.tax-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 280px;
+  gap: 16px;
+  align-items: start;
+}
+
+.tax-side {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  position: sticky;
+  top: 74px;
+}
+
+.tax-files {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px;
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+}
+
+.tax-file-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0 8px;
+}
+
+.tax-file-row .muted {
+  grid-column: 1;
+  font-size: 12px;
+}
+
+.tax-file-row b {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  align-self: center;
+}
+
+/* Tab Tabel voucher */
+.vrows {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 320px;
+  gap: 16px;
+  align-items: start;
+}
+
+.vrows-main {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.vrows-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.vrows-head .actions {
+  margin-left: auto;
+}
+
+.vrows-table {
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+}
+
+.vrows-table tr.selected {
+  background: var(--primary-50);
+}
+
+.vrows-table tr.vrow-tax {
+  background: var(--gray-50);
+}
+
+.vrow-move {
+  white-space: nowrap;
+}
+
+.vrow-move .grip,
+.attach-item .grip {
+  color: var(--fg-3);
+  cursor: grab;
+  vertical-align: middle;
+}
+
+.vrow-tax-text {
+  color: var(--fg-2);
+  padding-left: 10px;
+}
+
+.vrow-note-text,
+.vrows-table .input.note {
+  font-style: italic;
+}
+
+.vrows-table .input.note {
+  border-style: dashed;
+}
+
+.vrow-parts {
+  display: block;
+  margin-top: 2px;
+}
+
+.vrows-foot {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 13px;
+}
+
+.ok-text {
+  color: var(--teal);
+  font-weight: 600;
+}
+
+.vrows-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  position: sticky;
+  top: 74px;
+}
+
+.paper {
+  background: #fff;
+  color: #1f2a2e;
+  border: 1px solid #9aa8ac;
+  border-radius: 4px;
+  padding: 14px;
+  box-shadow: 0 4px 12px rgba(31, 42, 46, 0.12);
+  font-size: 11px;
+}
+
+.paper-title {
+  display: block;
+  margin-bottom: 8px;
+  font-size: 12.5px;
+}
+
+.paper table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.paper th,
+.paper td {
+  padding: 3px 4px;
+  text-align: left;
+  vertical-align: top;
+}
+
+.paper th {
+  border-bottom: 1px solid #1f2a2e;
+}
+
+.paper .right {
+  text-align: right;
+}
+
+.paper tr.note td {
+  font-style: italic;
+}
+
+.paper tr.sum td {
+  border-top: 1px solid #1f2a2e;
+  font-weight: 700;
+}
+
+/* Tab Lampiran */
+.attach {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.attach-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.attach-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 300px;
+  gap: 16px;
+  align-items: start;
+}
+
+.attach-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.attach-item {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+}
+
+.attach-item.hidden {
+  background: var(--gray-50);
+  opacity: 0.8;
+}
+
+.attach-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.attach-name {
+  flex: 1;
+  min-width: 160px;
+  display: flex;
+  flex-direction: column;
+}
+
+.attach-opts {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.attach-more {
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.field.inline {
+  gap: 2px;
+}
+
+.layout-pick {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.layout-opt {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  width: 78px;
+  padding: 6px 4px;
+  border: 1.5px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--fg-2);
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.layout-opt.active {
+  border-color: var(--primary);
+  background: var(--primary-50);
+  color: var(--fg);
+  font-weight: 600;
+}
+
+.layout-opt.rec small {
+  color: var(--teal);
+  font-weight: 600;
+}
+
+.layout-opt:disabled {
+  cursor: not-allowed;
+  opacity: 0.7;
+}
+
+.layout-icon {
+  display: grid;
+  gap: 2px;
+  width: 30px;
+  height: 42px;
+  padding: 3px;
+  border: 1px solid var(--fg-3);
+  border-radius: 2px;
+  background: #fff;
+}
+
+.layout-icon i {
+  background: #b9c6ca;
+  border-radius: 1px;
+}
+
+.attach-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  position: sticky;
+  top: 74px;
+}
+
+.sheets {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(88px, 1fr));
+  gap: 10px;
+}
+
+.sheet {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.sheet-paper {
+  display: grid;
+  gap: 3px;
+  aspect-ratio: 210 / 297;
+  padding: 10px 5px 5px;
+  background: #fff;
+  border: 1px solid #9aa8ac;
+  border-radius: 2px;
+  box-shadow: 0 2px 6px rgba(31, 42, 46, 0.1);
+}
+
+.sheet-paper span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px dashed #d5dcdf;
+  font-size: 8.5px;
+  color: #1f2a2e;
+  overflow: hidden;
+}
+
+.sheet-paper span.used {
+  border-style: solid;
+  background: #eef6f7;
+}
+
+.sheet figcaption {
+  font-size: 11px;
+  color: var(--fg-3);
+  text-align: center;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+@media (max-width: 1180px) {
+  .ws-dock {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ws-dock .ws-pdf {
+    position: static;
+    height: 60vh;
+  }
+
+  .tax-layout,
+  .vrows,
+  .attach-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .tax-side,
+  .vrows-preview,
+  .attach-preview {
+    position: static;
+  }
+}
+
+@media (max-width: 860px) {
+  .grid-4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .method-cards {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ws-footer {
+    padding-right: 16px;
+  }
+
+  .ws-files-sum {
+    margin-left: 0;
+  }
+}
+
+/* Tab form menyesuaikan lebar kolomnya sendiri (berdampingan dengan bukti = lebih sempit) */
+.ws-content {
+  container-type: inline-size;
+}
+
+.ws-tabs {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.ws-tabs button {
+  white-space: nowrap;
+  padding: 11px 10px;
+}
+
+.ws-actions .btn {
+  padding-top: 6px;
+  padding-bottom: 6px;
+}
+
+@container (max-width: 900px) {
+  .tax-layout,
+  .vrows,
+  .attach-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .tax-side,
+  .vrows-preview,
+  .attach-preview {
+    position: static;
+  }
+
+  .grid-4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container (max-width: 560px) {
+  .method-cards {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* ===== Tahap 21: review Tahap 20 ===== */
+/* Dialog konfirmasi di dalam aplikasi (pengganti confirm() browser) */
+.confirm-body {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  color: var(--fg-2);
+  line-height: 1.5;
+}
+
+.confirm-icon {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  color: var(--amber);
+}
+
+.chip.teal {
+  background: var(--primary-50);
+  color: var(--primary);
+}
+
+/* Tab "+ Bukti" di baris tab bukti */
+.ws-files .tabs .tab-add {
+  color: var(--primary);
+  font-weight: 600;
+  border: 1px dashed var(--line);
+  border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+  margin-left: 4px;
+}
+
+/* Cara hitung PPh untuk seluruh voucher */
+.tax-methodbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+}
+
+.tax-methodbar .method-cards {
+  flex: 1;
+  min-width: 260px;
+}
+
+.method-cards.compact .method-card {
+  padding: 6px 10px;
+}
+
+.method-line {
+  margin: 0;
+}
+
+/* Tabel voucher: baris tambahan, jumlah bisa diubah, sorotan bukti aktif */
+.vrows-extra-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.btn.primary-soft {
+  background: var(--primary-50);
+  border-color: var(--primary-50);
+  color: var(--primary);
+}
+
+.chip-btn {
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--fg-2);
+  font: inherit;
+  font-size: 12.5px;
+  padding: 3px 10px;
+  cursor: pointer;
+}
+
+.chip-btn:hover:not(:disabled) {
+  border-color: var(--primary);
+  color: var(--primary);
+}
+
+.vrow-amount {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.vrow-amount .input {
+  width: 140px;
+  text-align: right;
+}
+
+.vrow-amount .input.changed {
+  border-color: var(--amber);
+  background: var(--amber-50);
+}
+
+.vrows-table tr.vrow-extra {
+  background: var(--amber-50);
+}
+
+.vrows-table tr.vrow-active td {
+  background: var(--primary-50);
+}
+
+.vrows-table tr.vrow-active td:first-child {
+  box-shadow: inset 3px 0 0 var(--primary);
+}
+
+.paper tr.active td {
+  background: #e3f1f3;
+}
+
+/* Lampiran: tata letak global, halaman ganda, sorotan bukti aktif */
+.attach-global {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+}
+
+.attach-global-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.toggle.dedupe span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.attach-item.active {
+  border-color: var(--primary);
+  box-shadow: inset 3px 0 0 var(--primary);
+}
+
+.sheet-paper span.used.active {
+  background: #cfe7ea;
+  border-color: var(--primary);
+  font-weight: 700;
+}
+
+@media (max-width: 640px) {
+  .vrow-amount .input {
+    width: 110px;
   }
 }

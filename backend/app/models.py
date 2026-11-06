@@ -240,6 +240,14 @@ class Document(Base):
     include_account: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     # Otomatis terapkan saran pajak AI/aturan ke setiap invoice (bawaan aktif)
     auto_tax: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+    # Pengaturan tabel voucher oleh PIC (Tahap 20): uraian, urutan, gabungan, dan baris keterangan.
+    # [{"keys": [...], "text": str|None} | {"note": str}]; None = tabel bawaan. Jumlah selalu dari bukti.
+    voucher_rows: Mapped[list | None] = mapped_column(JSONB)
+    # Tahap 21: cara hitung PPh untuk SELURUH voucher: "deduct" (dikurangi) atau "add" (ditambahkan); disalin ke pajak
+    # tiap bukti (`tax.method`)
+    pph_method: Mapped[str] = mapped_column(String(10), default="deduct", server_default="deduct")
+    # Tahap 21: lampiran untuk seluruh voucher: {"per_page": 1/2/4/6/8/10 | None (saran sistem), "dedupe": bool}
+    attachment_settings: Mapped[dict | None] = mapped_column(JSONB)
     # Spesimen tanda tangan "Diajukan oleh" yang diunggah/dipilih saat pengajuan (salinan, bukan rujukan)
     submitter_signature_png: Mapped[bytes | None] = mapped_column(LargeBinary, deferred=True)
     status: Mapped[DocStatus] = mapped_column(Enum(DocStatus, name="doc_status"), index=True)

@@ -103,7 +103,7 @@ def payee_checks(db, doc: Document) -> list[PayeeCheck]:
             data = {**data, **{k: getattr(ex, k) for k in ("vendor_name", "bank_name", "account_no", "account_name")}}
         key = (normalize(data.get("vendor_name")), digits(data.get("account_no")))
         gross = Decimal(str(data.get("total") or 0))
-        net = gross - tax_service.file_tax_total(data)
+        net = tax_service.file_payable({**data, "total": gross})
         if key in result:
             row = result[key]
             row.invoices.append(position)

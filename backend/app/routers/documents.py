@@ -3,7 +3,7 @@ import io
 import secrets
 import uuid
 from datetime import date, datetime, timedelta, timezone
-from decimal import InvalidOperation
+from decimal import Decimal, InvalidOperation
 from typing import Annotated, Literal, NamedTuple
 
 from fastapi import (
@@ -25,7 +25,7 @@ from app.models import (
 from app.schemas.schemas import (
     CancellationOut, ClientRef, DocumentDetail, DocumentFileOut, DocumentSummary, ExtractionOut, FileDataUpdate,
     AcknowledgeRequest, FileAdd, FilePagesUpdate, FixRequest, IssueItem, OptionsUpdate, ReasonRequest, SignatureIn, SignersUpdate, TaxChoice,
-    TaxSummaryOut, VoucherOut,
+    TaxSummaryOut, VoucherOut, VoucherRowsUpdate, AttachmentUpdate, PphMethodUpdate, AttachmentSettingsUpdate,
 )
 from app.services import (
     audit_service, file_conversion, invoice_split, signature_service, signer_service, storage, tax_service, voucher_attachments,
@@ -73,6 +73,7 @@ def _summary(doc: Document, names: dict[uuid.UUID, str]) -> dict:
         created_at=doc.created_at, updated_at=doc.updated_at,
         extraction_mode=doc.extraction_mode or ITEMIZED, include_account=bool(doc.include_account),
         auto_tax=bool(getattr(doc, "auto_tax", True)),
+        pph_method=doc.pph_method or tax_service.DEDUCT,
     )
 
 
@@ -102,6 +103,8 @@ def _detail(db: Session, doc: Document) -> DocumentDetail:
         classification=classification(doc.extraction),
         account_check=vars(check_account(db, doc)) if doc.extraction else None,
         tax_summary=_tax_summary(doc) if doc.extraction else None,
+        voucher_rows=_voucher_rows(doc) if doc.extraction else [],
+        voucher_rows_custom=bool(doc.voucher_rows),
         ai_manual=_manual_info(doc), ai_enabled=settings.ai_extraction_enabled,
         invoice_limit=(doc.extraction.raw_json or {}).get("invoice_limit")
         if doc.extraction and isinstance(doc.extraction.raw_json, dict) else None,
@@ -128,8 +131,23 @@ def _manual_info(doc: Document) -> dict | None:
 
 def _tax_summary(doc: Document) -> TaxSummaryOut:
     t = tax_service.summary(doc)
-    return TaxSummaryOut(gross=t.gross, tax_total=t.tax_total, net=t.net, lines=[vars(line) for line in t.lines],
-                         vat=[vars(v) for v in t.vat])
+    return TaxSummaryOut(gross=t.gross, tax_total=t.tax_total, added_total=t.added_total, extra_total=t.extra_total,
+                         net=t.net,
+                         lines=[vars(line) for line in t.lines])
+
+
+def _voucher_rows(doc: Document) -> list[dict]:
+    """Tabel voucher untuk layar. `parts`: baris bawaan penyusun tiap baris (untuk gabung/pisah di layar)."""
+    defaults = voucher_service.default_rows(doc)
+    by_key = {r["key"]: r for r in defaults}
+    rows = voucher_service.apply_layout(defaults, doc.voucher_rows)
+    out = []
+    for r in rows:
+        keys = r.get("keys") or ([r["key"]] if r.get("key") else [])
+        parts = [{"key": k, "text": by_key[k]["text"], "amount": by_key[k]["amount"], "source": by_key[k]["source"]}
+                 for k in keys if k in by_key]
+        out.append({**r, "keys": keys, "parts": parts})
+    return out
 
 
 def _with_suggestions(doc: Document, data: dict) -> dict:
@@ -161,6 +179,32 @@ class _UploadPart(NamedTuple):
     pages: int
     source: bytes | None  # file asli bila dikonversi dari foto
     source_format: str | None
+
+
+async def _read_uploads(files: list[UploadFile]) -> list[_UploadPart]:
+    """Baca file unggahan: batas ukuran, foto diubah menjadi PDF, jumlah halaman. Dipakai saat pengajuan dan saat
+    menambah bukti di draf (Tahap 21)."""
+    limit = settings.max_upload_mb * 1024 * 1024
+    parts: list[_UploadPart] = []
+    for upload in files:
+        name = (upload.filename or "invoice.pdf")[:300]
+        data = await upload.read(limit + 1)
+        label = f"{name}: " if len(files) > 1 else ""
+        if len(data) > limit:
+            raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE,
+                                f"{label}Ukuran file melebihi {settings.max_upload_mb} MB.")
+        # Foto (JPG/PNG/WEBP) diubah menjadi PDF; alur selanjutnya selalu memakai PDF
+        try:
+            prepared = file_conversion.to_pdf(data)
+        except file_conversion.UnsupportedFile as e:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"{label}{e}")
+        try:
+            pages = _count_pdf_pages(prepared.pdf)
+        except HTTPException as e:
+            raise HTTPException(e.status_code, f"{label}{e.detail}")
+        parts.append(_UploadPart(name, prepared.pdf, pages, data if prepared.converted else None,
+                                 prepared.source_format))
+    return parts
 
 
 def _new_request_id(db: Session) -> str:
@@ -214,6 +258,8 @@ async def upload_document(
         "ITEMIZED = rincian barang/jasa, 1 baris voucher per item"))] = TOTAL_ONLY,
     include_account: Annotated[bool, Form(description="Fitur tambahan: isi, cek, dan cetak rekening tujuan")] = False,
     auto_tax: Annotated[bool, Form(description="Otomatis terapkan saran pajak per invoice")] = False,
+    pph_method: Annotated[Literal["deduct", "add"], Form(description=(
+        "Cara hitung PPh untuk seluruh voucher: deduct = jumlah bukti dikurangi PPh, add = ditambah PPh"))] = "deduct",
     submitter_source: Annotated[Literal["PIC", "MANUAL"] | None, Form(description=(
         "Sumber \"Diajukan oleh\": PIC = profil akun PIC Klien (dikunci, termasuk tanda tangan); MANUAL = nama, "
         "jabatan, perusahaan, dan tanda tangan diisi di sini (tidak diingat). Tidak dikirim = MANUAL bila ada isian "
@@ -244,26 +290,7 @@ async def upload_document(
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT,
                             f"Unggah minimal 1 dan maksimal {max_files} file bukti untuk kategori ini.")
 
-    limit = settings.max_upload_mb * 1024 * 1024
-    parts: list[_UploadPart] = []
-    for upload in files:
-        name = (upload.filename or "invoice.pdf")[:300]
-        data = await upload.read(limit + 1)
-        label = f"{name}: " if len(files) > 1 else ""
-        if len(data) > limit:
-            raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE,
-                                f"{label}Ukuran file melebihi {settings.max_upload_mb} MB.")
-        # Foto (JPG/PNG/WEBP) diubah menjadi PDF; alur selanjutnya selalu memakai PDF
-        try:
-            prepared = file_conversion.to_pdf(data)
-        except file_conversion.UnsupportedFile as e:
-            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"{label}{e}")
-        try:
-            pages = _count_pdf_pages(prepared.pdf)
-        except HTTPException as e:
-            raise HTTPException(e.status_code, f"{label}{e.detail}")
-        parts.append(_UploadPart(name, prepared.pdf, pages, data if prepared.converted else None,
-                                 prepared.source_format))
+    parts = await _read_uploads(files)
 
     # Intake Support mengunggah atas nama PIC yang mendelegasikan (FR-1.4)
     on_behalf_of = None
@@ -324,7 +351,7 @@ async def upload_document(
         status=DocStatus.QUEUED, file_key=main_key,
         original_filename=summary_name[:300], page_count=total_pages, pic_overrides={},
         signers=signers, extraction_mode=extraction_mode, include_account=include_account,
-        auto_tax=auto_tax,
+        auto_tax=auto_tax, pph_method=pph_method,
         submitter_signature_png=signature,
         files=[DocumentFile(position=i, file_key=key, original_filename=part.name, page_count=part.pages,
                             source_file_key=source_key, source_format=part.source_format)
@@ -442,7 +469,7 @@ def _line_in(li) -> dict:
     line = {"description": (li.description or "").strip() or None, "qty": _fmt(li.qty),
             "unit_price": _fmt(li.unit_price), "subtotal": _fmt(li.subtotal if subtotal is None or subtotal == li.subtotal else subtotal)}
     # Pengaturan pajak baris (dari panel pajak) ikut disimpan bila dikirim
-    line.update({k: v for k, v in (("pph", li.pph), ("vat", li.vat), ("kind", li.kind)) if v is not None})
+    line.update({k: v for k, v in (("pph", li.pph),) if v is not None})
     return line
 
 
@@ -612,6 +639,58 @@ def add_file(document_id: uuid.UUID, body: FileAdd, request: Request, background
     return _after_files_changed(db, doc)
 
 
+@router.post("/{document_id}/uploads", response_model=DocumentDetail, status_code=201)
+async def upload_more_files(document_id: uuid.UUID, request: Request, background: BackgroundTasks,
+                            files: Annotated[list[UploadFile], File(description="File bukti tambahan (PDF/foto)")],
+                            read_ai: Annotated[bool, Form(description="AI membaca bukti baru; selain itu diisi PIC")] = True,
+                            user: User = Depends(uploader_roles), db: Session = Depends(get_db)):
+    """Tahap 21: PIC menambah file bukti baru ke draf (mis. kuitansi biaya admin yang menyusul). Bukti baru diletakkan
+    di akhir; data bukti lain tetap. `read_ai`: hanya bukti baru yang dibaca AI."""
+    doc = _editable_files(db, user, document_id)
+    limit = settings.max_invoices_per_voucher
+    if not files:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Pilih minimal satu file bukti.")
+    if len(doc.files) + len(files) > limit:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT,
+                            f"Satu voucher paling banyak {limit} bukti (sekarang {len(doc.files)}).")
+    parts = await _read_uploads(files)
+    stamp = secrets.token_hex(4)
+    new_files = []
+    try:
+        for i, part in enumerate(parts, start=1):
+            key = f"invoices/{doc.request_id}/tambah-{stamp}-{i:02d}.pdf"
+            storage.save(key, part.pdf)
+            source_key = None
+            if part.source_format:
+                source_key = f"invoices/{doc.request_id}/tambah-{stamp}-{i:02d}-asli.{part.source_format}"
+                storage.save(source_key, part.source)
+            new_files.append((key, source_key, part))
+    except storage.StorageError:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "File gagal disimpan. Coba lagi beberapa saat lagi.")
+    read_ai = read_ai and settings.ai_extraction_enabled and request.app.state.extractor is not None
+    empty = part_to_data(ExtractedInvoice())
+    added = []
+    for n, (key, source_key, part) in enumerate(new_files, start=1):
+        f = DocumentFile(id=uuid.uuid4(), document_id=doc.id, position=3000 + n, file_key=key,
+                         original_filename=part.name, page_count=part.pages, source_file_key=source_key,
+                         source_format=part.source_format, data=None if read_ai else {**empty, "description": None})
+        db.add(f)
+        added.append(f)
+    db.flush()
+    invoice_split.renumber(db, doc, list(doc.files) + added)
+    db.expire(doc, ["files"])
+    doc.page_count = (doc.page_count or 0) + sum(p.pages for _, _, p in new_files)
+    audit_service.record(db, user, "FIXED_BY_PIC", document_id=doc.id, client_id=doc.client_id,
+                         field="Bukti", old_value=None,
+                         new_value=f"Ditambahkan: {', '.join(p.name for _, _, p in new_files)}")
+    if read_ai:
+        set_status(db, doc, DocStatus.PROCESSING, f"AI membaca bukti tambahan dari {user.full_name}")
+        db.commit()
+        background.add_task(process_document, doc.id, request.app.state.extractor, True)
+        return _detail(db, doc)
+    return _after_files_changed(db, doc)
+
+
 @router.delete("/{document_id}/files/{position}", response_model=DocumentDetail)
 def delete_file(document_id: uuid.UUID, position: int, user: User = Depends(uploader_roles),
                 db: Session = Depends(get_db)):
@@ -658,10 +737,6 @@ def set_file_tax(document_id: uuid.UUID, position: int, body: TaxChoice,
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Baris rincian tidak ditemukan. Muat ulang halaman.")
     for c in body.lines:
         li = lines[c.index]
-        if c.kind is not None:
-            li["kind"] = c.kind
-        if c.vat is not None:
-            li["vat"] = c.vat
         if body.mode == "line":
             if c.pph and c.pph != tax_service.NONE:
                 li["pph"] = c.pph
@@ -669,15 +744,14 @@ def set_file_tax(document_id: uuid.UUID, position: int, body: TaxChoice,
                 li.pop("pph", None)
     data["line_items"] = lines
     old = data.get("tax")
-    vat = body.vat.model_dump(mode="json") if body.vat else ((old or {}).get("vat") if (old or {}).get("source") != "auto" else None)
-    if not body.calc:
-        if body.mode != "invoice":
-            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT,
-                                "Hitung manual hanya untuk satu jenis PPh per invoice.")
-        # Hitung otomatis dimatikan: DPP, PPN, dan potongan diisi PIC
-        vat = {**(vat or {}), "amount": str(body.vat_amount or 0)}
-    new = tax_service.build(rate, body.npwp, body.base, body.base is None, data, mode=body.mode, table=table, vat=vat,
-                            calc=body.calc, manual_amount=body.amount)
+    if not body.calc and body.mode != "invoice":
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT,
+                            "Hitung manual hanya untuk satu jenis PPh per invoice.")
+    new = tax_service.build(rate, body.npwp, body.base, body.base is None, data, mode=body.mode, table=table,
+                            calc=body.calc, manual_amount=body.amount,
+                            method=doc.pph_method or tax_service.DEDUCT)  # Tahap 21: berlaku per voucher
+    if body.base_check and body.base is not None and body.mode == "invoice":
+        new["base_check"] = True
     old_lines = (file_data(doc, part).get("line_items") or [])
     skip = ("source",)
     if old and {k: v for k, v in old.items() if k not in skip} == {k: v for k, v in new.items() if k not in skip} \
@@ -719,6 +793,31 @@ def suggest_line_taxes_ai(document_id: uuid.UUID, position: int, request: Reques
     return _detail(db, doc)
 
 
+@router.put("/{document_id}/pph-method", response_model=DocumentDetail)
+def set_pph_method(document_id: uuid.UUID, body: PphMethodUpdate, user: User = Depends(uploader_roles),
+                   db: Session = Depends(get_db)):
+    """Cara hitung PPh untuk seluruh voucher (Tahap 21): dikurangi dari, atau ditambahkan ke, jumlah bukti. Disalin ke
+    pajak semua bukti; nilai PPh tetap (tarif x DPP), yang berubah nilai dibayarnya."""
+    doc = _get_document(db, user, document_id)
+    ensure_submit_access(db, user, doc.client_id)
+    if doc.status not in EDITABLE:
+        raise HTTPException(status.HTTP_409_CONFLICT,
+                            f"Cara hitung PPh hanya bisa diubah saat Draf atau Ada kendala (sekarang {doc.status.value}).")
+    old = doc.pph_method or tax_service.DEDUCT
+    if body.method == old:
+        return _detail(db, doc)
+    doc.pph_method = body.method
+    for f in doc.files:
+        tax = (f.data or {}).get("tax")
+        if tax:
+            f.data = {**f.data, "tax": {**tax, "method": body.method}}
+    audit_service.record(db, user, "FIXED_BY_PIC", document_id=doc.id, client_id=doc.client_id,
+                         field="Cara hitung PPh (semua bukti)", old_value=tax_service.METHOD_LABELS[old],
+                         new_value=tax_service.METHOD_LABELS[body.method])
+    db.commit()
+    return _detail(db, doc)
+
+
 @router.post("/{document_id}/tax/apply-all", response_model=DocumentDetail)
 def apply_all_taxes(document_id: uuid.UUID, user: User = Depends(uploader_roles), db: Session = Depends(get_db)):
     """Terapkan saran pajak AI/aturan langsung ke semua bukti yang ada di dokumen ini."""
@@ -730,6 +829,237 @@ def apply_all_taxes(document_id: uuid.UUID, user: User = Depends(uploader_roles)
                          note=f"Pajak otomatis diterapkan ke {len(doc.files)} bukti")
     db.commit()
     return _detail(db, doc)
+
+
+@router.post("/{document_id}/files/{position}/tax/apply-suggestion", response_model=DocumentDetail)
+def apply_file_tax_suggestion(document_id: uuid.UUID, position: int, user: User = Depends(uploader_roles),
+                              db: Session = Depends(get_db)):
+    """Tombol "Terapkan saran sistem" untuk SATU bukti (Tahap 20): saran pajak AI/aturan dipasang ke bukti itu.
+    Cara hitung PPh (dikurangi/ditambahkan) yang sudah dipilih PIC tetap."""
+    doc = _get_document(db, user, document_id)
+    ensure_submit_access(db, user, doc.client_id)
+    if doc.status not in EDITABLE:
+        raise HTTPException(status.HTTP_409_CONFLICT,
+                            f"Pajak hanya bisa diubah saat Draf atau Ada kendala (sekarang {doc.status.value}).")
+    part = _file(doc, position)
+    old = (part.data or {}).get("tax")
+    prefill_tax(db, doc, None, only={part.id}, force_apply=True)
+    new = (part.data or {}).get("tax")
+    if new is None:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT,
+                            "Saran sistem belum bisa diterapkan untuk bukti ini (dasar potongan belum pasti). "
+                            "Pilih pajaknya sendiri.")
+    audit_service.record(db, user, "FIXED_BY_PIC", document_id=doc.id, client_id=doc.client_id,
+                         field=f"Bukti {position} ({part.original_filename}).pajak",
+                         old_value=tax_service.label(old) if old else None,
+                         new_value=f"Saran sistem: {tax_service.label(new)}")
+    db.commit()
+    return _detail(db, doc)
+
+
+@router.put("/{document_id}/voucher-rows", response_model=DocumentDetail)
+def set_voucher_rows(document_id: uuid.UUID, body: VoucherRowsUpdate, user: User = Depends(uploader_roles),
+                     db: Session = Depends(get_db)):
+    """PIC mengatur tabel voucher (Tahap 20): uraian, urutan, gabungan baris, dan baris keterangan. Tahap 21: baris
+    tambahan (mis. Biaya Admin, plus/minus) dan jumlah baris bukti/nominal PPh. Jumlah baris bukti dan nominal PPh
+    ditulis ke data bukti dan pajaknya (tab Data dan Pajak ikut berubah), bukan disimpan di tabel."""
+    doc = _get_document(db, user, document_id)
+    ensure_submit_access(db, user, doc.client_id)
+    if doc.status not in EDITABLE:
+        raise HTTPException(status.HTTP_409_CONFLICT,
+                            f"Tabel voucher hanya bisa diubah saat Draf atau Ada kendala (sekarang {doc.status.value}).")
+    if doc.extraction is None:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Data bukti belum ada.")
+    try:
+        layout, amounts = voucher_service.validate_layout(voucher_service.default_rows(doc), body.rows)
+    except ValueError as e:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(e)) from e
+    if layout == (doc.voucher_rows or []) and not amounts:
+        return _detail(db, doc)
+    if layout != (doc.voucher_rows or []):
+        before = "diatur PIC" if doc.voucher_rows else "bawaan"
+        doc.voucher_rows = layout or None
+        extras = [e for e in layout if e.get("extra")]
+        audit_service.record(db, user, "FIXED_BY_PIC", document_id=doc.id, client_id=doc.client_id,
+                             field="Tabel voucher", old_value=before,
+                             new_value=f"{len(layout)} baris diatur PIC" + (
+                                 f"; baris tambahan: {', '.join(e['extra'] + ' ' + e['amount'] for e in extras)}"
+                                 if extras else ""))
+    if amounts:
+        _apply_row_amounts(db, user, doc, amounts)
+        rebuild_from_files(db, doc)
+        issues = run_verification(db, doc)
+        settle_status(db, doc, issues, "Tabel voucher diubah PIC")
+    db.commit()
+    return _detail(db, doc)
+
+
+def _apply_row_amounts(db: Session, user: User, doc: Document, amounts: dict[str, Decimal]) -> None:
+    """Jumlah yang diubah PIC di tabel voucher (Tahap 21) ditulis ke sumbernya:
+    `f<n>:t` → total bukti; `f<n>:l<i>` → subtotal baris (harga satuan = jumlah / qty; total bukti ikut bergeser);
+    `f<n>:pph` → nominal PPh manual; `f<n>:pph:<kode>` → nominal PPh per jenis (mode per baris)."""
+    table = tax_service.rates(db)
+    by_pos = {f.position: f for f in doc.files}
+    for key, value in amounts.items():
+        pos_text, _, rest = key.partition(":")
+        part = by_pos.get(int(pos_text[1:])) if pos_text[1:].isdigit() else None
+        if part is None:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Baris voucher sudah berubah. Muat ulang halaman.")
+        data = dict(file_data(doc, part))
+        label = f"Bukti {part.position} ({part.original_filename})"
+        tax = dict(data.get("tax") or {})
+        if rest == "t":
+            field, old = "total", data.get("total")
+            data["total"] = _fmt(value)
+        elif rest.startswith("l") and rest[1:].isdigit():
+            lines = [dict(li) for li in data.get("line_items") or []]
+            i = int(rest[1:])
+            if i >= len(lines):
+                raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Baris voucher sudah berubah. Muat ulang halaman.")
+            li = lines[i]
+            field, old = f"line_items[{i + 1}].subtotal", li.get("subtotal")
+            delta = value - (Decimal(str(li["subtotal"])) if li.get("subtotal") not in (None, "") else Decimal(0))
+            qty = Decimal(str(li["qty"])) if li.get("qty") not in (None, "") else None
+            if qty:
+                li["unit_price"] = _fmt((value / qty).quantize(Decimal("0.01")).normalize())
+            li["subtotal"] = _fmt(value)
+            data["line_items"] = lines
+            if data.get("total") not in (None, ""):
+                data["total"] = _fmt(Decimal(str(data["total"])) + delta)
+        elif rest == "pph" and tax and tax.get("mode") != "line":
+            rate = table.get(tax.get("code"))
+            if rate is None:
+                raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Jenis pajak tidak dikenal.")
+            field, old = "pajak", tax_service.label(tax)
+            base = Decimal(str(tax["base"])) if tax.get("base") not in (None, "") else None
+            data["tax"] = tax_service.build(rate, bool(tax.get("npwp")), base, False, data, calc=False,
+                                            manual_amount=value, method=doc.pph_method or tax_service.DEDUCT)
+            data["tax"]["from_table"] = True
+        elif rest.startswith("pph:") and tax.get("mode") == "line":
+            field, old = "pajak", tax_service.label(tax)
+            data["tax"] = {**tax, "overrides": {**(tax.get("overrides") or {}), rest[4:]: _fmt(value)}}
+        else:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Jumlah baris ini tidak bisa diubah.")
+        data["tax"] = tax_service.recompute(data.get("tax"), data)
+        new_value = tax_service.label(data["tax"]) if field == "pajak" else _fmt(value)
+        audit_service.record(db, user, "FIXED_BY_PIC", document_id=doc.id, client_id=doc.client_id,
+                             field=f"{label}.{field} (dari tabel voucher)", old_value=_fmt(old), new_value=new_value)
+        part.data = data
+
+
+@router.delete("/{document_id}/voucher-rows", response_model=DocumentDetail)
+def reset_voucher_rows(document_id: uuid.UUID, user: User = Depends(uploader_roles), db: Session = Depends(get_db)):
+    """Kembalikan tabel voucher ke susunan bawaan."""
+    doc = _get_document(db, user, document_id)
+    ensure_submit_access(db, user, doc.client_id)
+    if doc.status not in EDITABLE:
+        raise HTTPException(status.HTTP_409_CONFLICT,
+                            f"Tabel voucher hanya bisa diubah saat Draf atau Ada kendala (sekarang {doc.status.value}).")
+    if doc.voucher_rows:
+        doc.voucher_rows = None
+        audit_service.record(db, user, "FIXED_BY_PIC", document_id=doc.id, client_id=doc.client_id,
+                             field="Tabel voucher", old_value="diatur PIC", new_value="bawaan")
+        db.commit()
+    return _detail(db, doc)
+
+
+@router.get("/{document_id}/attachments")
+def list_attachments(document_id: uuid.UUID, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Pengaturan lampiran voucher per bukti beserta saran tata letaknya (tab Lampiran)."""
+    doc = _get_document(db, user, document_id)
+    try:
+        return voucher_attachments.describe(doc)
+    except storage.StorageError:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "File bukti tidak ditemukan di penyimpanan.")
+
+
+@router.put("/{document_id}/files/{position}/attachment")
+def set_attachment(document_id: uuid.UUID, position: int, body: AttachmentUpdate,
+                   user: User = Depends(uploader_roles), db: Session = Depends(get_db)):
+    """PIC mengatur lampiran satu bukti: tampil/sembunyi, halaman, putar, urutan (Tahap 20). Tata letak per lembar
+    berlaku untuk seluruh voucher (Tahap 21, `PUT .../attachments/settings`)."""
+    doc = _attachments_editable(db, user, document_id)
+    part = _file(doc, position)
+    data = dict(part.data or file_data(doc, part))
+    old = {k: v for k, v in (data.get("attachment") or {}).items() if k != "per_page"}
+    new = dict(old)
+    changes = body.model_dump(exclude_unset=True)
+    if "pages" in changes:
+        pages = sorted({p for p in changes["pages"] or [] if p >= 1})
+        new["pages"] = pages or None
+    for k in ("show", "rotate", "order"):
+        if k in changes:
+            new[k] = changes[k]
+    shown = [d for d in voucher_attachments.describe(doc)["items"] if d["position"] != position and d["show"]]
+    if new.get("show") is False and not shown:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Minimal satu bukti tetap ditampilkan di lampiran.")
+    if new != old:
+        part.data = {**data, "attachment": new}
+        audit_service.record(db, user, "FIXED_BY_PIC", document_id=doc.id, client_id=doc.client_id,
+                             field=f"Bukti {position} ({part.original_filename}).lampiran",
+                             old_value=_attachment_label(old), new_value=_attachment_label(new))
+        db.commit()
+    return voucher_attachments.describe(doc)
+
+
+def _attachments_editable(db: Session, user: User, document_id: uuid.UUID) -> Document:
+    doc = _get_document(db, user, document_id)
+    ensure_submit_access(db, user, doc.client_id)
+    if doc.status not in EDITABLE:
+        raise HTTPException(status.HTTP_409_CONFLICT,
+                            f"Lampiran hanya bisa diatur saat Draf atau Ada kendala (sekarang {doc.status.value}).")
+    return doc
+
+
+@router.put("/{document_id}/attachments/settings")
+def set_attachment_settings(document_id: uuid.UUID, body: AttachmentSettingsUpdate,
+                            user: User = Depends(uploader_roles), db: Session = Depends(get_db)):
+    """Lampiran seluruh voucher (Tahap 21): tata letak 1/2/4/6/8/10 per lembar (0 = saran sistem) dan halaman yang sama
+    dilampirkan sekali saja (`dedupe`)."""
+    doc = _attachments_editable(db, user, document_id)
+    old = voucher_attachments.doc_settings(doc)
+    new = dict(old)
+    changes = body.model_dump(exclude_unset=True)
+    if "per_page" in changes:
+        new["per_page"] = changes["per_page"] or None
+    if "dedupe" in changes and changes["dedupe"] is not None:
+        new["dedupe"] = changes["dedupe"]
+    if new != old:
+        doc.attachment_settings = new
+        audit_service.record(db, user, "FIXED_BY_PIC", document_id=doc.id, client_id=doc.client_id,
+                             field="Lampiran", old_value=_layout_label(old), new_value=_layout_label(new))
+        db.commit()
+    return voucher_attachments.describe(doc)
+
+
+@router.post("/{document_id}/attachments/recommend")
+def recommend_attachments(document_id: uuid.UUID, user: User = Depends(uploader_roles), db: Session = Depends(get_db)):
+    """Tata letak lampiran kembali ke saran sistem (pilihan tampil, halaman, putar, urutan, dan halaman ganda tetap)."""
+    doc = _attachments_editable(db, user, document_id)
+    old = voucher_attachments.doc_settings(doc)
+    if old["per_page"]:
+        doc.attachment_settings = {**old, "per_page": None}
+        audit_service.record(db, user, "FIXED_BY_PIC", document_id=doc.id, client_id=doc.client_id,
+                             field="Lampiran", old_value=_layout_label(old),
+                             new_value=_layout_label({**old, "per_page": None}))
+        db.commit()
+    return voucher_attachments.describe(doc)
+
+
+def _layout_label(a: dict) -> str:
+    layout = f"{a['per_page']} per lembar" if a.get("per_page") else "tata letak saran sistem"
+    return f"{layout}, halaman sama {'sekali saja' if a.get('dedupe', True) else 'dilampirkan per bukti'}"
+
+
+def _attachment_label(a: dict) -> str:
+    if a.get("show") is False:
+        return "tidak dicetak"
+    parts = ["dicetak"]
+    if a.get("pages"):
+        parts.append("hal. " + ", ".join(str(p) for p in a["pages"]))
+    if a.get("rotate"):
+        parts.append(f"putar {a['rotate']}°")
+    return ", ".join(parts)
 
 
 @router.post("/{document_id}/submit", response_model=DocumentDetail)

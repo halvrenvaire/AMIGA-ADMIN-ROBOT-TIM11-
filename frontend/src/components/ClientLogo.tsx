@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { ImagePlus, Trash2 } from "lucide-react";
 import { api } from "../api";
+import { askConfirm } from "./ConfirmDialog";
 import { SignatureImage } from "./Signature";
 import { Alert } from "./ui";
 
@@ -38,7 +39,8 @@ export function ClientLogo({ clientId, clientName, version, canEdit, compact = f
   }
 
   async function remove() {
-    if (!confirm(`Hapus logo ${clientName}? Kop voucher kembali memakai nama perusahaan.`)) return;
+    if (!(await askConfirm({ title: `Hapus logo ${clientName}?`, body: "Kop voucher kembali memakai nama perusahaan.",
+                             okLabel: "Hapus logo", danger: true }))) return;
     setBusy(true);
     try { await api.del(`/clients/${clientId}/logo`); onChange(); } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   }

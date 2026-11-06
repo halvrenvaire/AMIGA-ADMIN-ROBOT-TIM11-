@@ -82,7 +82,7 @@ HELP_TEXT = (
     + "\n\nUnggah invoice (PIC Klien / Intake Support):\n"
     "1. Kirim file PDF atau foto invoice (JPG, PNG, WEBP), boleh beberapa file untuk satu voucher.\n"
     "2. Pilih perusahaan dan kategori voucher, lalu tekan Kirim ke AMIGA.\n"
-    "3. AI membaca total, PPN, dan menyarankan potongan PPh tiap invoice.\n"
+    "3. AI membaca total dan menyarankan PPh tiap bukti (dipotong atau ditambahkan).\n"
     "4. Periksa ringkasan pajak: ubah jenis PPh atau uraian per bukti bila perlu, lihat simulasi voucher (PDF).\n"
     "5. Tekan Ajukan ke reviewer.\n"
     "\nAtau tanya langsung dengan kalimat biasa, misalnya:\n"
@@ -221,7 +221,7 @@ def format_processing_result(doc: dict) -> str:
     return "\n".join(lines)
 
 
-VAT_MODE_LABEL = {"included": "termasuk PPN", "excluded": "belum termasuk PPN (ditambahkan)", "none": "tanpa PPN"}
+METHOD_LABEL = {"deduct": "dipotong dari jumlah bukti", "add": "ditambahkan ke jumlah bukti"}
 MAX_TAX_BUTTONS = 8  # tombol "ubah pajak" per bukti; lebih dari ini diatur di dashboard
 
 
@@ -233,18 +233,15 @@ def _pct(value) -> str:
 
 
 def format_tax_block(f: dict) -> str:
-    """Satu bukti: uraian, PPN, dan potongan PPh (pilihan PIC, atau saran AI bila belum dipilih)."""
+    """Satu bukti: uraian dan PPh (pilihan PIC, atau saran AI bila belum dipilih). PPN tidak dihitung terpisah:
+    PPN yang tercetak di bukti sudah termasuk di total bukti."""
     data = f.get("data") or {}
     tax, sug = data.get("tax"), data.get("tax_suggestion") or {}
     head = f"📄 Bukti {f['position']} · {data.get('invoice_no') or '-'} · {rupiah(data.get('total'))}"
     lines = [head, f"   Uraian: {data.get('description') or '— (belum diisi)'}"]
-    vat = (tax or {}).get("vat") or sug.get("vat") or {}
-    if vat.get("mode") and vat["mode"] != "none":
-        amount = f" {rupiah(vat['amount'])}" if vat.get("amount") else ""
-        lines.append(f"   PPN: {VAT_MODE_LABEL.get(vat['mode'], vat['mode'])}{amount}")
     if not tax and data.get("service_fee_unverified"):
-        lines.append(f"   ⚠️ PPh: imbalan jasa terbaca {rupiah(data['service_fee_unverified'])}, tetapi tidak cocok dengan PPN "
-                     "di invoice. Isi DPP PPh 23 sesuai invoice di dashboard.")
+        lines.append(f"   ⚠️ PPh: belum dipilih. Imbalan jasa terbaca {rupiah(data['service_fee_unverified'])}, belum "
+                     "pasti benar; saran AI memakainya sebagai DPP. Cocokkan dengan invoice.")
     elif not tax:
         if sug:
             base = f" · DPP {rupiah(sug['base'])}" if sug.get("base") else ""
@@ -257,8 +254,11 @@ def format_tax_block(f: dict) -> str:
         lines.append("   PPh: tanpa potongan")
     else:
         npwp = "" if tax.get("npwp") else " (tanpa NPWP)"
+        add = tax.get("method") == "add"
         lines.append(f"   PPh: {tax['name']} ({rupiah(tax.get('base'))} x {_pct(tax.get('rate'))}){npwp} = "
-                     f"−{rupiah(tax.get('amount'))}")
+                     f"{'+' if add else '−'}{rupiah(tax.get('amount'))} ({METHOD_LABEL['add' if add else 'deduct']})")
+        if tax.get("base_check"):
+            lines.append("   ⚠️ DPP diambil dari imbalan jasa yang dibaca AI. Cocokkan dengan invoice.")
         if tax.get("source") == "auto" and sug.get("reason"):
             lines.append(f"   Alasan AI: {sug['reason']}")
     return "\n".join(lines)
@@ -267,12 +267,16 @@ def format_tax_block(f: dict) -> str:
 def format_tax_overview(doc: dict) -> str:
     """Ringkasan pajak semua bukti + total, potongan, dan nilai yang dibayarkan."""
     files = doc.get("files") or []
-    blocks = [format_tax_block(f) for f in files]
+    method = doc.get("pph_method") or "deduct"
+    blocks = [f"Cara hitung PPh (semua bukti): {METHOD_LABEL[method]}"] + [format_tax_block(f) for f in files]
     taxes = doc.get("tax_summary") or {}
     if taxes.get("gross") is not None:
         cut = Decimal(str(taxes.get("tax_total") or 0))
-        blocks.append(f"Total invoice: {rupiah(taxes['gross'])}\nPotongan PPh: {'−' if cut else ''}{rupiah(cut)}\n"
-                      f"Dibayarkan: {rupiah(taxes.get('net'))}")
+        added = Decimal(str(taxes.get("added_total") or 0))
+        text = f"Total bukti: {rupiah(taxes['gross'])}\nPotongan PPh: {'−' if cut else ''}{rupiah(cut)}\n"
+        if added:
+            text += f"PPh ditambahkan: +{rupiah(added)}\n"
+        blocks.append(f"{text}Dibayarkan: {rupiah(taxes.get('net'))}")
     return "\n\n".join(blocks)
 
 
@@ -286,22 +290,21 @@ def _missing(doc: dict) -> tuple[list[int], list[int]]:
 
 
 def _unsure(doc: dict) -> list[int]:
-    """Bukti yang imbalan jasanya tidak cocok dengan PPN: DPP PPh diisi PIC di dashboard."""
-    return [f["position"] for f in doc.get("files") or []
-            if not (f.get("data") or {}).get("tax") and (f.get("data") or {}).get("service_fee_unverified")]
+    """Bukti yang DPP PPh-nya diambil dari imbalan jasa yang dibaca AI (belum pasti): perlu dicocokkan dengan invoice."""
+    return [f["position"] for f in doc.get("files") or [] if ((f.get("data") or {}).get("tax") or {}).get("base_check")]
 
 
 def next_step_text(doc: dict) -> str:
     no_tax, no_desc = _missing(doc)
     unsure = _unsure(doc)
-    if unsure:
-        return (f"Langkah berikutnya: isi DPP PPh 23 bukti {', '.join(map(str, unsure))} di dashboard "
-                f"({doc_url(doc['id'])}), karena angka imbalan jasanya perlu dicek dengan invoice.")
     if no_tax:
         return (f"Langkah berikutnya: pilih pajak bukti {', '.join(map(str, no_tax))}. Tekan \"Pakai saran AI\" atau "
                 "ubah per bukti. AI hanya menyarankan; keputusan di Anda.")
     if no_desc:
         return f"Langkah berikutnya: isi uraian bukti {', '.join(map(str, no_desc))}."
+    if unsure:
+        return (f"Cocokkan DPP PPh 23 bukti {', '.join(map(str, unsure))} dengan invoice (angka imbalan jasa dibaca "
+                f"AI). Ubah DPP di dashboard ({doc_url(doc['id'])}) bila berbeda, lalu tekan \"Ajukan ke reviewer\".")
     return "Periksa pajak di atas (bisa diubah per bukti) dan simulasi voucher, lalu tekan \"Ajukan ke reviewer\"."
 
 
@@ -310,10 +313,13 @@ def draft_buttons(doc: dict) -> list:
     doc_id, files = doc["id"], doc.get("files") or []
     no_tax, no_desc = _missing(doc)
     rows = []
-    if set(no_tax) - set(_unsure(doc)):
+    if no_tax:
         rows.append([("🤖 Pakai saran AI untuk pajak", f"tx:a:{doc_id}")])
     elif not no_desc:
         rows.append([("📤 Ajukan ke reviewer", f"sub:{doc_id}")])
+    method = doc.get("pph_method") or "deduct"
+    rows.append([(("● " if method == m else "") + label, f"pm:{doc_id}:{m}")
+                 for m, label in (("deduct", "➖ PPh dikurangi"), ("add", "➕ PPh ditambahkan"))])
     if len(files) <= MAX_TAX_BUTTONS:
         for f in files:
             row = [(f"✏️ Pajak bukti {f['position']}", f"tc:{doc_id}:{f['position']}")]
@@ -693,20 +699,19 @@ class AmigaBot:
         doc = self.amiga.request(user, "GET", f"/documents/{document_id}")
         for f in doc.get("files") or []:
             data = f.get("data") or {}
-            if data.get("tax") or data.get("service_fee_unverified"):
-                continue  # pilihan PIC tidak ditimpa; DPP yang belum pasti diisi PIC di dashboard
+            if data.get("tax"):
+                continue  # pilihan PIC tidak ditimpa. DPP imbalan jasa yang belum pasti ditandai untuk dicek (Tahap 21)
             self._put_tax(user, document_id, f["position"], data, (data.get("tax_suggestion") or {}).get("code", "NONE"))
         return self._overview(user, document_id, "✅ Saran pajak AI diterapkan. Periksa sebelum mengajukan:")
 
     def _put_tax(self, user, document_id: str, position: int, data: dict, code: str) -> dict:
-        """Simpan jenis PPh satu bukti. DPP dan PPN yang sudah ada (mis. imbalan jasa dan PPN tercetak) dipertahankan."""
+        """Simpan jenis PPh satu bukti. DPP yang diisi PIC dipertahankan; cara hitung mengikuti voucher (Tahap 21)."""
         tax, sug = data.get("tax") or {}, data.get("tax_suggestion") or {}
-        base = tax.get("base") if tax and not tax.get("base_auto") else sug.get("base")
-        vat = tax.get("vat") or sug.get("vat")
+        from_sug = not (tax and not tax.get("base_auto"))
+        base = sug.get("base") if from_sug else tax.get("base")
         body = {"code": code, "npwp": tax.get("npwp", data.get("npwp_known") is not False),
-                "base": base if code != "NONE" else None}
-        if vat and vat.get("mode"):
-            body["vat"] = {"mode": vat["mode"], "rate": vat.get("rate") or "11", "show": bool(vat.get("show"))}
+                "base": base if code != "NONE" else None,
+                "base_check": bool(code != "NONE" and base and (sug.get("base_check") if from_sug else tax.get("base_check")))}
         return self.amiga.request(user, "PUT", f"/documents/{document_id}/files/{position}/tax", json=body)
 
     def _tax_menu(self, user, document_id: str, position: int) -> Reply:
@@ -722,8 +727,10 @@ class AmigaBot:
         current = (data.get("tax") or {}).get("code") or (data.get("tax_suggestion") or {}).get("code")
         sug = data.get("tax_suggestion") or {}
         hint = f"\n\nSaran AI: {sug['name']} — {sug.get('reason') or ''}" if sug else ""
-        return Reply(f"{format_tax_block(f)}{hint}\n\nPilih jenis potongan PPh untuk bukti {position}. "
-                     "DPP dan PPN yang terbaca dari invoice tetap dipakai; ubah DPP manual di dashboard.",
+        method = doc.get("pph_method") or "deduct"
+        return Reply(f"{format_tax_block(f)}{hint}\n\nPilih jenis PPh untuk bukti {position}. Cara hitung PPh "
+                     f"(semua bukti): {METHOD_LABEL[method]}; ubah di ringkasan. "
+                     "DPP yang terbaca dari bukti tetap dipakai; ubah DPP manual di dashboard.",
                      tax_choice_buttons(document_id, position, rates, current))
 
     def _set_tax(self, user, document_id: str, position: int, code: str) -> Reply:
@@ -733,6 +740,13 @@ class AmigaBot:
             return Reply("Bukti tidak ditemukan.", [[("↩️ Ringkasan", f"ov:{document_id}")]])
         self._put_tax(user, document_id, position, f.get("data") or {}, code)
         return self._overview(user, document_id, f"✅ Pajak bukti {position} disimpan.")
+
+    def _set_method(self, user, document_id: str, method: str) -> Reply:
+        """Cara hitung PPh untuk seluruh voucher (Tahap 21). Jenis dan nilai PPh tiap bukti tetap."""
+        if method not in ("deduct", "add"):
+            return Reply("Tombol tidak valid.", [[("↩️ Ringkasan", f"ov:{document_id}")]])
+        self.amiga.request(user, "PUT", f"/documents/{document_id}/pph-method", json={"method": method})
+        return self._overview(user, document_id, f"✅ Cara hitung PPh semua bukti: {METHOD_LABEL[method]}.")
 
     def _ask_description(self, chat_id: int, user, document_id: str, position: int) -> str:
         doc = self.amiga.request(user, "GET", f"/documents/{document_id}")
@@ -895,6 +909,9 @@ class AmigaBot:
             return self._overview(user, data[3:])
         if data.startswith("pv:"):
             return self._send_preview(chat_id, user, data[3:])
+        if data.startswith("pm:"):
+            parts = data.split(":")
+            return self._set_method(user, parts[1], parts[2] if len(parts) > 2 else "")
         if data.startswith(("tc:", "de:", "ts:")):
             parts = data.split(":")
             if len(parts) < 3 or not parts[2].isdigit():

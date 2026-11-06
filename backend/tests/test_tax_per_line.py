@@ -1,7 +1,8 @@
-"""Pajak tahap 9 (feedback owner 20 Okt 2026): pengaturan PPN dan PPh per baris.
+"""Pajak tahap 9 (feedback owner 20 Okt 2026): PPh per baris. Tahap 20: PPN tidak lagi diatur (baris PPN adalah
+baris biasa) dan PPh bisa dikurangi dari atau ditambahkan ke jumlah bukti.
 
 Contoh utama: AC Split 2 x 1.000.000 + jasa pemasangan 500.000 + PPN 11% 275.000 = 2.775.000.
-PPh 23 hanya dipotong dari jasa: 2% x 500.000 = 10.000 (bukan 50.000 dari seluruh invoice).
+PPh 23 hanya dipotong dari jasa: 2% x 500.000 = 10.000 (bukan 55.500 dari seluruh bukti).
 """
 import re
 from decimal import Decimal
@@ -32,12 +33,9 @@ def draft_id(extractor, result=None):
     return upload(submit=False).json()["id"]
 
 
-def per_line(doc_id, assign, npwp=True, vat=None, extra=None):
+def per_line(doc_id, assign, npwp=True, method="deduct", extra=None):
     lines = [{"index": i, "pph": code} for i, code in assign.items()] + (extra or [])
-    body = {"mode": "line", "npwp": npwp, "lines": lines}
-    if vat:
-        body["vat"] = vat
-    return set_tax(doc_id, **body)
+    return set_tax(doc_id, mode="line", npwp=npwp, lines=lines, method=method)
 
 
 def voucher_text(doc_id):
@@ -51,7 +49,8 @@ def voucher_text(doc_id):
 def test_rules_suggest_pph_per_line_without_ai(extractor):
     doc = detail(draft_id(extractor))
     sugg = doc["files"][0]["data"]["line_suggestions"]
-    assert [s and (s["code"], s["source"]) for s in sugg] == [("NONE", "aturan"), ("PPH23", "aturan"), None]
+    # Baris PPN tidak lagi dikenali: disarankan seperti baris lain (barang, tidak dipotong)
+    assert [s and (s["code"], s["source"]) for s in sugg] == [("NONE", "aturan"), ("PPH23", "aturan"), ("NONE", "aturan")]
 
 
 def test_ai_recommendation_is_saved_as_suggestion_only(extractor, monkeypatch):
@@ -68,7 +67,7 @@ def test_ai_recommendation_is_saved_as_suggestion_only(extractor, monkeypatch):
     data = r.json()["files"][0]["data"]
     # PPh 21 untuk PT dikoreksi ke PPh 23; saran tidak langsung diterapkan
     assert [s and (s["code"], s["source"]) for s in data["line_suggestions"]] == [
-        ("NONE", "ai"), ("PPH23", "ai"), None]
+        ("NONE", "ai"), ("PPH23", "ai"), ("NONE", "aturan")]
     assert "tax" not in data
     # Rincian berubah: saran AI lama tidak berlaku lagi, kembali ke aturan
     lines = data["line_items"]
@@ -102,8 +101,8 @@ def test_pph_only_on_selected_lines(extractor):
     summary = r.json()["tax_summary"]
     assert Decimal(summary["net"]) == Decimal(2765000)
     assert summary["lines"][0]["detail"] == "Jasa pemasangan AC"
-    # Satu jenis untuk seluruh invoice: 2% x 2.500.000 = 50.000 (pembanding)
-    assert set_tax(doc_id, code="PPH23").json()["files"][0]["data"]["tax"]["amount"] == "50000"
+    # Satu jenis untuk seluruh bukti: 2% x 2.775.000 = 55.500 (pembanding; baris PPN ikut karena baris biasa)
+    assert set_tax(doc_id, code="PPH23").json()["files"][0]["data"]["tax"]["amount"] == "55500"
 
 
 def test_multi_select_lines_and_several_pph_types(extractor):
@@ -151,108 +150,68 @@ def test_line_mode_with_nothing_selected_means_no_deduction(extractor):
     assert send(doc_id).json()["status"] == "READY_FOR_REVIEW"
 
 
-# --- PPN ---
+# --- Tahap 20: tanpa PPN, PPh dikurangi atau ditambahkan ---
 
-def test_default_voucher_merges_ppn_into_items(extractor):
+def test_ppn_line_is_printed_as_an_ordinary_row(extractor):
     doc_id = draft_id(extractor)
     per_line(doc_id, {1: "PPH23"})
     text = voucher_text(doc_id)
-    assert re.search(r"1 AC Split 1 PK \(2 x Rp ?1\.000\.000, termasuk PPN\) Rp ?2\.220\.000", text)
-    assert re.search(r"2 Jasa pemasangan AC \(1 x Rp ?500\.000, termasuk PPN\) Rp ?555\.000 "
-                     r"3 Potongan PPh 23 \(Rp ?500\.000 x 2%\) Jasa pemasangan AC \(Rp ?10\.000\)", text)
-    assert "275.000" not in text
+    assert re.search(r"1 AC Split 1 PK \(2 x Rp ?1\.000\.000\) Rp ?2\.000\.000 "
+                     r"2 Jasa pemasangan AC \(1 x Rp ?500\.000\) Rp ?500\.000 "
+                     r"3 Potongan PPh 23 \(Rp ?500\.000 x 2%\) Jasa pemasangan AC \(Rp ?10\.000\) "
+                     r"4 PPN 11% Rp ?275\.000", text)
+    assert "termasuk PPN" not in text
     assert re.search(r"TOTAL DIBAYARKAN Rp ?2\.765\.000", text)
 
 
-def test_show_ppn_detail_on_voucher(extractor):
+def test_old_ppn_fields_from_the_client_are_ignored(extractor):
     doc_id = draft_id(extractor)
-    r = per_line(doc_id, {1: "PPH23"}, vat={"mode": "separate", "rate": "11", "show": True})
-    assert r.json()["files"][0]["data"]["tax"]["vat"] == {"mode": "excluded", "rate": "11", "show": True}  # format lama
-    text = voucher_text(doc_id)
-    assert re.search(r"1 AC Split 1 PK \(2 x Rp ?1\.000\.000\) Rp ?2\.000\.000", text)
-    assert re.search(r"3 Potongan PPh 23 .*?\(Rp ?10\.000\) 4 PPN 11% Rp ?275\.000", text)
-    assert re.search(r"TOTAL DIBAYARKAN Rp ?2\.765\.000", text)
+    r = set_tax(doc_id, code="PPH23", vat={"mode": "excluded", "rate": "12", "show": True}, vat_amount="1",
+                lines=[{"index": 2, "kind": "vat", "vat": False}])
+    assert r.status_code == 200
+    data = r.json()["files"][0]["data"]
+    assert "vat" not in data["tax"] and "vat" not in r.json()["tax_summary"]
+    assert all("kind" not in li and "vat" not in li for li in data["line_items"])
+    assert Decimal(r.json()["tax_summary"]["net"]) == Decimal(2775000) - Decimal(55500)
 
 
-def test_price_including_ppn_uses_dpp_for_pph(extractor):
-    # Struk ritel: harga sudah termasuk PPN 11%, tanpa baris PPN
-    lines = [ExtractedLine("Jasa cuci karpet", Decimal(1), Decimal(555000), Decimal(555000)),
-             ExtractedLine("Sabun karpet", Decimal(1), Decimal(111000), Decimal(111000))]
-    doc_id = draft_id(extractor, invoice(vendor_name="CV Bersih", line_items=lines, total=Decimal(666000)))
-    r = per_line(doc_id, {0: "PPH23"}, vat={"mode": "included", "rate": "11", "show": True})
+def test_pph_added_to_the_total_is_borne_by_the_company(extractor):
+    doc_id = draft_id(extractor)
+    r = per_line(doc_id, {1: "PPH23"}, method="add")
     tax = r.json()["files"][0]["data"]["tax"]
-    assert (tax["groups"][0]["base"], tax["amount"]) == ("500000", "10000")
-    [vat] = r.json()["tax_summary"]["vat"]
-    assert (vat["mode"], Decimal(vat["amount"]), vat["warning"]) == ("included", Decimal(66000), None)
+    assert (tax["method"], tax["amount"]) == ("add", "10000")
+    summary = r.json()["tax_summary"]
+    assert (Decimal(summary["tax_total"]), Decimal(summary["added_total"]), Decimal(summary["net"])) == (0, 10000, 2785000)
+    assert summary["lines"][0]["method"] == "add"
     text = voucher_text(doc_id)
-    assert re.search(r"1 Jasa cuci karpet .*?Rp ?500\.000 2 Potongan PPh 23 .*?\(Rp ?10\.000\) "
-                     r"3 Sabun karpet .*?Rp ?100\.000 4 PPN 11% Rp ?66\.000", text)
-    assert re.search(r"TOTAL DIBAYARKAN Rp ?656\.000", text)
+    assert re.search(r"3 PPh 23 ditanggung perusahaan \(Rp ?500\.000 x 2%\) Jasa pemasangan AC Rp ?10\.000", text)
+    assert "(Rp 10.000)" not in text
+    assert re.search(r"TOTAL DIBAYARKAN Rp ?2\.785\.000", text)
+    row = next(r for r in api(PIC).get("/vouchers").json() if r["document_id"] == doc_id)
+    assert (Decimal(row["total"]), Decimal(row["added_total"])) == (2785000, 10000)
 
 
-def test_ppn_rate_is_selectable_and_mismatch_only_warns(extractor):
+def test_method_is_kept_when_the_invoice_is_edited(extractor):
     doc_id = draft_id(extractor)
-    r = set_tax(doc_id, code="NONE", vat={"mode": "separate", "rate": "12"})
-    [vat] = r.json()["tax_summary"]["vat"]
-    assert vat["rate"] == "12" and "berbeda dengan harga + PPN" in vat["warning"]
-    assert "Rp 2.800.000" in vat["warning"]  # 2.500.000 + 12% x 2.500.000
-    # Harga belum termasuk PPN (Tahap 15): voucher membayar harga + PPN hitungan sistem
-    assert Decimal(r.json()["tax_summary"]["net"]) == Decimal(2800000)
-    [vat] = set_tax(doc_id, code="NONE", vat={"mode": "separate", "rate": "11"}).json()["tax_summary"]["vat"]
-    assert vat["warning"] is None
-    assert send(doc_id).json()["status"] == "READY_FOR_REVIEW"  # peringatan tidak memblokir
+    set_tax(doc_id, code="PPH23", method="add")
+    lines = detail(doc_id)["files"][0]["data"]["line_items"]
+    lines[1]["unit_price"] = "600000"
+    data = edit_file(doc_id, line_items=lines, total="2875000").json()["files"][0]["data"]
+    assert (data["tax"]["method"], data["tax"]["amount"]) == ("add", "57500")
 
 
-def test_line_not_subject_to_ppn_gets_no_ppn_share(extractor):
-    lines = [AC, ExtractedLine("Ongkos kirim", None, None, Decimal(100000)), ExtractedLine("PPN", None, None, Decimal(220000))]
-    doc_id = draft_id(extractor, invoice(line_items=lines, total=Decimal(2320000)))
-    r = set_tax(doc_id, code="NONE", lines=[{"index": 1, "vat": False}])
-    assert r.json()["tax_summary"]["vat"][0]["warning"] is None  # 11% x 2.000.000 = 220.000
-    text = voucher_text(doc_id)
-    assert re.search(r"1 AC Split 1 PK .*?Rp ?2\.220\.000 2 Ongkos kirim Rp ?100\.000", text)
-
-
-def test_pic_can_mark_a_line_as_ppn(extractor):
-    lines = [AC, ExtractedLine("Pajak 11%", None, None, Decimal(220000))]
-    doc_id = draft_id(extractor, invoice(line_items=lines, total=Decimal(2220000)))
-    assert detail(doc_id)["files"][0]["data"]["line_suggestions"][1] is not None  # dianggap barang
-    tax = set_tax(doc_id, code="PPH23", lines=[{"index": 1, "kind": "vat"}]).json()["files"][0]["data"]["tax"]
-    assert tax["base"] == "2000000" and tax["vat"]["mode"] == "excluded"
-
-
-@pytest.mark.parametrize("mode,show", [("separate", False), ("separate", True), ("included", False), ("included", True),
-                                       ("excluded", False), ("excluded", True)])
-def test_voucher_rows_always_sum_to_net(mode, show):
+@pytest.mark.parametrize("method", ["deduct", "add"])
+def test_voucher_rows_always_sum_to_net(method):
     from types import SimpleNamespace as N
     from app.services.voucher_service import voucher_rows
     data = {"invoice_no": "INV-9", "total": "1110000", "line_items": [
         {"description": "Kursi", "qty": "3", "unit_price": "222000", "subtotal": "666000", "pph": "PPH23"},
         {"description": "Meja", "qty": "1", "unit_price": "333000", "subtotal": "333000"},
-        {"description": "Ongkir", "subtotal": "111000", "vat": False}]}
-    if mode in ("separate", "excluded"):
-        data["line_items"][2] = {"description": "PPN 11%", "subtotal": "110000"}
-        data["line_items"][0]["subtotal"], data["line_items"][1]["subtotal"] = "600000", "400000"
-        data["total"] = "1110000"
-    if mode == "separate":
-        data["line_items"][2]["subtotal"] = "110000"
-    data["tax"] = tax_service.build(None, True, None, True, data, mode="line", vat={"mode": mode, "rate": "11", "show": show},
+        {"description": "PPN 11%", "subtotal": "111000"}]}
+    data["tax"] = tax_service.build(None, True, None, True, data, mode="line", method=method,
                                     table={"PPH23": N(name="PPh 23", rate_npwp=Decimal(2), rate_no_npwp=Decimal(4))})
     rows, paid = voucher_rows(N(files=[N(data=data)], extraction=None))
-    assert sum((a for _, a, cut in rows if not cut), Decimal(0)) == Decimal(1110000)
-    assert paid == Decimal(1110000) - Decimal(data["tax"]["amount"])
-
-
-def test_price_excluding_ppn_in_itemized_mode(extractor):
-    """Tahap 15: PPN dihitung sistem (tarif x DPP baris) dan ditambahkan; baris PPN di invoice hanya pembanding."""
-    lines = [AC, ExtractedLine("PPN", None, None, Decimal(220000))]
-    doc_id = draft_id(extractor, invoice(line_items=lines, total=Decimal(2220000)))
-    r = set_tax(doc_id, code="NONE", vat={"mode": "excluded", "rate": "11"})
-    [vat] = r.json()["tax_summary"]["vat"]
-    assert (Decimal(vat["amount"]), vat["warning"]) == (Decimal(220000), None)
-    assert Decimal(r.json()["tax_summary"]["net"]) == 2220000
-    # Invoice tanpa baris PPN (total = harga): PPN tetap ditambahkan, ada pengingat selisih
-    doc_id = draft_id(extractor, invoice(line_items=[AC], total=Decimal(2000000), invoice_no="INV-EX2"))
-    r = set_tax(doc_id, code="NONE", vat={"mode": "excluded", "rate": "11"})
-    [vat] = r.json()["tax_summary"]["vat"]
-    assert "berbeda dengan harga + PPN" in vat["warning"] and Decimal(r.json()["tax_summary"]["net"]) == 2220000
-    assert re.search(r"TOTAL DIBAYARKAN Rp ?2\.220\.000", voucher_text(doc_id))
+    items = [a for t, a, cut in rows if not t.startswith(("Potongan", "PPh"))]
+    assert sum(items, Decimal(0)) == Decimal(1110000)
+    sign = 1 if method == "add" else -1
+    assert paid == Decimal(1110000) + sign * Decimal(data["tax"]["amount"]) == tax_service.file_payable(data)

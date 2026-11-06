@@ -53,14 +53,15 @@ def _rows(db: Session, ids: set[uuid.UUID], *, vendor_id=None, vendor=None, stat
                             | Extraction.invoice_no.ilike(like))
     rows = []
     for v, doc, client, ex, approved_by, pic_name in db.execute(query).all():
-        # Nilai yang dibayarkan voucher = total tagihan dikurangi potongan pajak (Tahap 4)
+        # Nilai yang dibayarkan voucher = total tagihan dikurangi potongan pajak (Tahap 4), ditambah PPh yang
+        # ditanggung perusahaan (Tahap 20)
         taxes = tax_service.summary(doc)
         rows.append(VoucherRow(
             document_id=doc.id, voucher_no=v.voucher_no, generated_at=v.generated_at, request_id=doc.request_id,
             client=ClientRef(id=client.id, name=client.name), vendor_id=doc.vendor_id,
             vendor_name=ex.vendor_name if ex else None, invoice_no=ex.invoice_no if ex else None,
             invoice_date=ex.invoice_date if ex else None, total=taxes.net, gross=taxes.gross,
-            tax_total=taxes.tax_total, status=doc.status, approved_by=approved_by, pic_name=pic_name,
+            tax_total=taxes.tax_total, added_total=taxes.added_total, extra_total=taxes.extra_total, status=doc.status, approved_by=approved_by, pic_name=pic_name,
             request_type=doc.request_type,
         ))
     return rows
