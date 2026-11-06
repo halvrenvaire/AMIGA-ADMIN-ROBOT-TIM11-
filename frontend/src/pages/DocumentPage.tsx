@@ -26,6 +26,7 @@ import { Alert, Loading, Modal, PdfFrame, StatusBadge, useApi } from "../compone
 import { FIELD_LABEL, ISSUE_LABEL, lineSubtotal, plainNumber, rupiah, tanggal, waktu } from "../format";
 import type { DocFile, DocumentDetail, ExtractionMode, Extraction, FileData, Issue, Payee, Signatory, TaxMethod, Vendor } from "../types";
 import { ACCEPT, MODE_INFO } from "./Upload";
+import { HelpTip } from "../components/Tour";
 
 type DocumentFile = DocumentDetail["files"][number];
 
@@ -1055,7 +1056,7 @@ function DraftEditor({ doc, pos, onPos, tab, onTab, onChange, onNotice, panels, 
   const taxTab = (
     <Anchor id="pajak">
       <div className="tax-methodbar">
-        <b>Cara hitung PPh <span className="muted">· semua bukti</span></b>
+        <b>Cara hitung PPh <span className="muted">· semua bukti</span> <HelpTip guide="P3" step="metode" label="cara hitung PPh" /></b>
         <MethodPicker value={doc.pph_method ?? "deduct"} onChange={changeMethod} disabled={busy || dirty} compact />
       </div>
       <div className="tax-allbar">
@@ -1110,11 +1111,11 @@ function DraftEditor({ doc, pos, onPos, tab, onTab, onChange, onNotice, panels, 
           {showGaps && <GapList doc={doc} gaps={gaps} onFix={fix} onClose={() => setShowGaps(false)} />}
         </span>
         {dataDirty && <button className="btn" disabled={busy} onClick={resetData}><Undo2 /> Batalkan</button>}
-        <button className={`btn${dataDirty ? " primary" : ""}`} disabled={busy || !dataDirty} onClick={save} title="Ctrl+S">
+        <button className={`btn${dataDirty ? " primary" : ""}`} disabled={busy || !dataDirty} onClick={save} title="Ctrl+S" data-tour="save">
           <Save /> Simpan bukti {file.position} <kbd>Ctrl+S</kbd>
         </button>
         <SimulationButton docId={doc.id} disabled={busy || dirty} />
-        <button className={`btn${dataDirty ? "" : " primary"}`} onClick={submit}
+        <button className={`btn${dataDirty ? "" : " primary"}`} onClick={submit} data-tour="submit"
                 disabled={busy || dirty || blocking.length > 0 || noTax.length > 0 || noDesc.length > 0 || blockingGaps.length > 0}
                 title={submitBlock}>
           <Send /> Ajukan untuk direview{blockingGaps.length ? ` · ${blockingGaps.length} hal belum lengkap` : ""}
@@ -1255,7 +1256,7 @@ function SimulationButton({ docId, disabled }: { docId: string; disabled?: boole
 
   return (
     <>
-      <button className="btn" disabled={disabled} onClick={() => { setFull(false); setOpen(Date.now()); }}><Eye /> Lihat simulasi voucher</button>
+      <button className="btn" disabled={disabled} data-tour="simulate" onClick={() => { setFull(false); setOpen(Date.now()); }}><Eye /> Lihat simulasi voucher</button>
       {open && (
         <Modal title="Simulasi voucher" onClose={() => setOpen(null)} wide full={full}>
           <div className="sim-toolbar">
@@ -1316,6 +1317,7 @@ function ReviewDecision({ doc, onChange, onNotice, unseen = 0 }: {
     <div className="review-decision">
       {needsConfirm && (
         <div className="account-confirm">
+          <HelpTip guide="R3" step="rekening" label="cek rekening" />
           <label className="toggle" style={{ alignItems: "flex-start" }}>
             <input type="checkbox" checked={accountConfirmed} onChange={(e) => setAccountConfirmed(e.target.checked)} style={{ marginTop: 3 }} />
             <span>{account?.state === "MISMATCH" && <b>Rekening berbeda dengan data vendor. </b>}Saya sudah mencocokkan rekening {unverified.length > 1 ? "berikut" : ""}{" "}
@@ -1327,9 +1329,9 @@ function ReviewDecision({ doc, onChange, onNotice, unseen = 0 }: {
         </div>
       )}
       <div className="actions">
-        <button className="btn danger" disabled={busy} onClick={() => setReturning(true)}
+        <button className="btn danger" disabled={busy} onClick={() => setReturning(true)} data-tour="return"
                 title="Ada yang salah, termasuk salah ketik kecil? Kembalikan ke PIC dengan alasan yang jelas.">Kembalikan ke PIC</button>
-        <button className="btn success" onClick={approve}
+        <button className="btn success" onClick={approve} data-tour="approve"
                 disabled={busy || open.length > 0 || (needsConfirm && !accountConfirmed)}
                 title={open.length ? "Masih ada kendala" : needsConfirm && !accountConfirmed ? "Konfirmasi pengecekan rekening dulu"
                   : unseen ? `${unseen} bukti belum dilihat` : undefined}>

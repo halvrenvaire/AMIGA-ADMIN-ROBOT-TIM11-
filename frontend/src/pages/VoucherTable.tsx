@@ -3,7 +3,8 @@ import { Link } from "react-router-dom";
 import { Download, Receipt } from "lucide-react";
 import { api } from "../api";
 import { useAuth } from "../auth";
-import { Alert, Loading, StatusBadge, useApi } from "../components/ui";
+import { Alert, EmptyState, Loading, StatusBadge, useApi } from "../components/ui";
+import { openGuideCenter } from "../components/Tour";
 import { STATUS_LABEL, rupiah, tanggal, waktu, REQUEST_CATEGORIES } from "../format";
 import type { Vendor, VoucherRow } from "../types";
 
@@ -99,7 +100,12 @@ export function VoucherTable() {
 
         {rows.error && <Alert>{rows.error}</Alert>}
         {rows.loading && !rows.data ? <Loading /> : !rows.data?.length ? (
-          <div className="empty"><Receipt size={22} /><br />Belum ada voucher{filtered ? " yang cocok dengan filter" : ""}.</div>
+          filtered ? <div className="empty"><Receipt size={22} /><br />Belum ada voucher yang cocok dengan filter.</div> : (
+            <EmptyState icon={<Receipt />} title="Belum ada voucher"
+                        text="Voucher terbit setelah Finance Reviewer menyetujui pengajuan; nomor voucher dan tanda tangan elektronik dibuat otomatis.">
+              <button type="button" className="btn" onClick={openGuideCenter}>Lihat panduan</button>
+            </EmptyState>
+          )
         ) : (
           <div className="table-wrap">
             <table className="table docs">

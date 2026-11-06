@@ -1,10 +1,11 @@
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { Upload as UploadIcon } from "lucide-react";
+import { BookOpen, ClipboardCheck, FileClock, FileText, Upload as UploadIcon } from "lucide-react";
 import { api } from "../api";
 import { useAuth } from "../auth";
 import { DocumentTable } from "../components/DocumentTable";
-import { Alert, Loading, useApi } from "../components/ui";
+import { Alert, EmptyState, Loading, useApi } from "../components/ui";
+import { openGuideCenter, startGuide } from "../components/Tour";
 import { STATUS_LABEL, STATUS_ORDER, REQUEST_CATEGORIES } from "../format";
 import type { DocStatus, DocumentSummary } from "../types";
 
@@ -12,16 +13,16 @@ function useDocs(params: Record<string, string | boolean | undefined>, deps: unk
   return useApi(() => api.get<DocumentSummary[]>("/documents", params), deps);
 }
 
-function ListCard({ title, note, state, children, showReviewer, action }: {
+function ListCard({ title, note, state, children, showReviewer, action, empty }: {
   title: string; note: string; state: ReturnType<typeof useDocs>; children?: React.ReactNode;
-  showReviewer?: boolean; action?: (d: DocumentSummary) => React.ReactNode;
+  showReviewer?: boolean; action?: (d: DocumentSummary) => React.ReactNode; empty?: React.ReactNode;
 }) {
   return (
     <section className="card panel">
       <div className="panel-head"><div><h2>{title}</h2><p>{note}</p></div></div>
       {children}
       {state.error && <Alert>{state.error}</Alert>}
-      {state.loading && !state.data ? <Loading /> : <DocumentTable docs={state.data ?? []} showReviewer={showReviewer} action={action} />}
+      {state.loading && !state.data ? <Loading /> : <DocumentTable docs={state.data ?? []} showReviewer={showReviewer} action={action} empty={empty} />}
     </section>
   );
 }
@@ -53,7 +54,14 @@ export function Submissions() {
             <button className="btn sm" onClick={() => setStatus("EXCEPTION")}>Tampilkan</button></span>
         </Alert>
       )}
-      <ListCard title="Daftar pengajuan" note="Terbaru di atas" state={docs} showReviewer={false}>
+      <ListCard title="Daftar pengajuan" note="Terbaru di atas" state={docs} showReviewer={false}
+                empty={status || category ? undefined : (
+                  <EmptyState icon={<FileText />} title="Belum ada pengajuan"
+                              text="Pengajuan dimulai dari invoice vendor atau nota reimburse. AI membaca totalnya dan menyarankan pajak.">
+                    <Link className="btn primary" to="/unggah"><UploadIcon /> Buat voucher pertama</Link>
+                    <button type="button" className="btn" onClick={() => startGuide("P1")}><BookOpen /> Lihat panduan</button>
+                  </EmptyState>
+                )}>
         <div className="filters">
           <button className={`btn sm ${status === "" ? "primary" : ""}`} onClick={() => setStatus("")}>Semua</button>
           {STATUS_ORDER.map((s) => (
@@ -79,7 +87,14 @@ export function MyReviews() {
         <div><h1>Peninjauan saya</h1><p>Dahulukan dokumen dengan tenggat terdekat (SOP 7.4).</p></div>
       </div>
       <ListCard title="Siap ditinjau" note="Ditugaskan kepada Anda" state={docs} showReviewer={false}
-                action={(d) => <Link className="btn sm primary" to={`/dokumen/${d.id}`}>Tinjau</Link>} />
+                action={(d) => <Link className="btn sm primary" to={`/dokumen/${d.id}`}>Tinjau</Link>}
+                empty={(
+                  <EmptyState icon={<ClipboardCheck />} title="Tidak ada dokumen yang menunggu Anda"
+                              text="Dokumen yang diajukan PIC dan ditugaskan kepada Anda akan muncul di sini.">
+                    <Link className="btn" to="/antrean">Buka Dashboard Antrean</Link>
+                    <button type="button" className="btn" onClick={() => startGuide("R2")}><BookOpen /> Panduan meninjau</button>
+                  </EmptyState>
+                )} />
     </>
   );
 }
@@ -93,7 +108,13 @@ export function Histories() {
         <div><h1>Riwayat & jejak audit</h1><p>Setiap aksi, perubahan nilai, pengembalian, penolakan SoD, dan pengalihan tercatat permanen.</p></div>
       </div>
       <ListCard title="Dokumen" note="Pilih dokumen untuk melihat kronologinya" state={docs}
-                action={(d) => <Link className="btn sm" to={`/dokumen/${d.id}/riwayat`}>Riwayat</Link>} />
+                action={(d) => <Link className="btn sm" to={`/dokumen/${d.id}/riwayat`}>Riwayat</Link>}
+                empty={(
+                  <EmptyState icon={<FileClock />} title="Belum ada dokumen"
+                              text="Setiap aksi pada dokumen (unggah, ubah, ajukan, kembalikan, setujui) tercatat di sini.">
+                    <button type="button" className="btn" onClick={openGuideCenter}><BookOpen /> Lihat panduan</button>
+                  </EmptyState>
+                )} />
     </>
   );
 }

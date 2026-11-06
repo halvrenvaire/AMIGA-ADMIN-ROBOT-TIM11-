@@ -7,6 +7,7 @@ import { SignerPicker } from "../components/SignerPicker";
 import { EMPTY_PROFILE, SubmitterProfileFields, type LockedProfile, type SubmitterProfile } from "../components/SubmitterProfile";
 import { SignatureImage } from "../components/Signature";
 import { MethodPicker } from "../components/TaxPanel";
+import { HelpTip } from "../components/Tour";
 import { Alert, Modal } from "../components/ui";
 import { tanggal, todayIso, REQUEST_CATEGORIES } from "../format";
 import type { DocumentSummary, ExtractionMode, Signatory, TaxMethod } from "../types";
@@ -201,8 +202,8 @@ export function Upload() {
           </div>
           <small className="muted">Mode masih bisa diganti di halaman berikutnya.</small>
 
-          <div className="field">
-            <label>Cara hitung PPh <span className="muted">· berlaku untuk semua bukti, bisa diubah di draf</span></label>
+          <div className="field" data-tour="upload-method">
+            <label>Cara hitung PPh <HelpTip guide="P1" step="metode" label="cara hitung PPh" /> <span className="muted">· berlaku untuk semua bukti, bisa diubah di draf</span></label>
             <MethodPicker value={pphMethod} onChange={setPphMethod} />
           </div>
 

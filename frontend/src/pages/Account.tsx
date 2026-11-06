@@ -226,7 +226,7 @@ function SignatureCard({ user }: { user: Me }) {
   }
 
   return (
-    <form className="card panel" onSubmit={save}>
+    <form className="card panel" onSubmit={save} data-tour="acc-submitter">
       <CardHead icon={PenLine} title={'Profil "Diajukan oleh"'}
                 note={'Dipakai otomatis di voucher bila pengajuan memilih "Diisi PIC Klien".'} />
       {notice && <Alert kind={notice.kind}>{notice.text}</Alert>}
@@ -325,7 +325,7 @@ function TelegramCard() {
   }
 
   return (
-    <section className="card panel">
+    <section className="card panel" data-tour="acc-telegram">
       <CardHead icon={Send} title="Telegram" note="Cek progres invoice dan tanya Asisten AI lewat bot Telegram." />
       {notice && <Alert kind={notice.kind}>{notice.text}</Alert>}
       {error && <Alert>{error}</Alert>}

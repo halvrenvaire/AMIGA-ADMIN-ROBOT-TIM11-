@@ -3,6 +3,7 @@ import { Copy, GripVertical, RotateCw, Sparkles } from "lucide-react";
 import { api } from "../api";
 import type { AttachmentInfo, DocumentDetail } from "../types";
 import { Alert, Loading, useApi } from "./ui";
+import { HelpTip } from "./Tour";
 
 const LAYOUTS = [1, 2, 4, 6, 8, 10] as const;
 // Kolom x baris tiap tata letak (sama dengan backend voucher_attachments.GRIDS)
@@ -96,7 +97,7 @@ export function AttachmentsEditor({ doc, editable, simulate, activePos }: {
 
       <section className="attach-global" aria-label="Tata letak lampiran">
         <div className="attach-global-row">
-          <b>Tata letak <span className="muted">· semua bukti</span></b>
+          <b>Tata letak <span className="muted">· semua bukti</span> <HelpTip guide={editable ? "P4" : "R2"} step="lampiran" label="lampiran voucher" /></b>
           <div className="layout-pick" role="radiogroup" aria-label="Bukti per lembar">
             {LAYOUTS.map((n) => (
               <button key={n} type="button" role="radio" aria-checked={info.data!.per_page === n} disabled={off}

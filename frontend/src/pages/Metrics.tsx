@@ -6,6 +6,7 @@ import {
 import {
   ArrowDownRight, ArrowUpRight, ClipboardCheck, FileInput, Minus, Receipt, ShieldCheck, Upload, Wallet,
 } from "lucide-react";
+import { ActionCenter } from "../components/ActionCenter";
 import { AiCostCard } from "../components/AiCostCard";
 import { Clover } from "../components/Logo";
 import { useTheme } from "../theme";
@@ -92,6 +93,7 @@ export function Metrics() {
         </div>
       </section>
 
+      <ActionCenter />
       {m.error && <Alert>{m.error}</Alert>}
       {!d ? <Loading /> : (
         <>

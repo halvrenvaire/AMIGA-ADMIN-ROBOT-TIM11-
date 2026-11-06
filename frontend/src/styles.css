@@ -6866,3 +6866,159 @@ kbd {
     width: 110px;
   }
 }
+
+/* ===== Tahap 22: panduan per peran, Pusat Panduan, dashboard yang mengarahkan ===== */
+
+/* Menu tombol ? */
+.tour-menu-wrap { position: relative; }
+.tour-menu {
+  position: absolute; top: calc(100% + 6px); right: 0; z-index: 60; width: 290px;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow-pop); padding: 6px;
+}
+.tour-menu button {
+  display: flex; gap: 10px; align-items: flex-start; width: 100%; text-align: left; padding: 9px 10px;
+  border: 0; background: none; border-radius: 9px; color: var(--fg); cursor: pointer; font: inherit;
+}
+.tour-menu button:hover, .tour-menu button:focus-visible { background: var(--primary-50); }
+.tour-menu svg { margin-top: 2px; color: var(--primary); flex: none; }
+.tour-menu span { display: flex; flex-direction: column; gap: 2px; }
+.tour-menu small { color: var(--fg-3); font-size: 12px; }
+
+/* Kartu langkah: label tindakan dan sorotan berdenyut */
+.tour-meta { display: flex; align-items: center; gap: 8px; margin-right: 28px; flex-wrap: wrap; }
+.tour-action { font-size: 11px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; padding: 2px 8px; border-radius: 999px; }
+.tour-action.klik { background: var(--primary-50); color: var(--primary); }
+.tour-action.isi { background: var(--teal-50); color: var(--teal); }
+.tour-action.periksa { background: var(--amber-50); color: var(--amber); }
+.tour-action.info { background: var(--gray-50); color: var(--fg-2); }
+.tour-hint { font-size: 12.5px !important; color: var(--fg-3) !important; margin-top: -6px !important; }
+.tour-spot.pulse { animation: tour-spot-pulse 1.8s ease-out infinite; }
+@keyframes tour-spot-pulse {
+  0% { outline-color: var(--primary); outline-offset: 2px; }
+  70% { outline-color: transparent; outline-offset: 8px; }
+  100% { outline-color: transparent; outline-offset: 8px; }
+}
+
+/* Tombol ⓘ */
+.help-tip {
+  display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; padding: 0;
+  border: 0; border-radius: 50%; background: none; color: var(--fg-3); cursor: pointer; vertical-align: -4px;
+}
+.help-tip:hover, .help-tip:focus-visible { color: var(--primary); background: var(--primary-50); }
+.account-confirm { position: relative; }
+.account-confirm > .help-tip { position: absolute; top: 6px; right: 6px; }
+
+/* Pusat Panduan (panel samping) */
+.guide-backdrop { position: fixed; inset: 0; z-index: 900; background: rgba(15, 23, 42, 0.35); display: flex; justify-content: flex-end; }
+.guide-center {
+  width: min(460px, 100vw); height: 100%; overflow-y: auto; background: var(--surface); color: var(--fg);
+  box-shadow: -18px 0 50px rgba(15, 23, 42, 0.22); padding: 20px 20px 28px; display: flex; flex-direction: column; gap: 18px;
+  animation: guide-in 0.18s ease-out;
+}
+@keyframes guide-in { from { transform: translateX(24px); opacity: 0; } }
+.guide-center > * { flex-shrink: 0; }
+.guide-center-head { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; }
+.guide-center-head h2 { margin: 0 0 4px; font-size: 18px; display: flex; gap: 8px; align-items: center; }
+.guide-center-head h2 svg { color: var(--primary); }
+.guide-progress { height: 6px; border-radius: 999px; background: var(--line-soft); overflow: hidden; }
+.guide-progress i { display: block; height: 100%; background: var(--hero); border-radius: inherit; transition: width 0.3s; }
+.guide-list { list-style: none; margin: 0 0 12px; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.guide-item {
+  display: grid; grid-template-columns: 30px 1fr auto; gap: 10px; align-items: center;
+  border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; background: var(--surface);
+}
+.guide-item.seen { background: var(--surface-muted); }
+.guide-no {
+  width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; font-size: 13px;
+  background: var(--primary-50); color: var(--primary);
+}
+.guide-item.seen .guide-no { background: var(--teal-50); color: var(--teal); }
+.guide-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.guide-text small { font-size: 12.5px; color: var(--fg-2); }
+.guide-text small.muted { color: var(--fg-3); }
+.guide-block h3 { font-size: 14px; margin: 0 0 10px; display: flex; gap: 6px; align-items: center; }
+.guide-block h3 svg { color: var(--primary); }
+.status-flow { list-style: none; margin: 0; padding: 0 0 0 14px; border-left: 2px solid var(--primary-100); display: flex; flex-direction: column; gap: 10px; }
+.status-flow li { position: relative; display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
+.status-flow li::before {
+  content: ""; position: absolute; left: -20px; top: 6px; width: 10px; height: 10px; border-radius: 50%;
+  background: var(--surface); border: 2px solid var(--primary);
+}
+.status-flow small, .status-flow-side small { color: var(--fg-2); font-size: 12.5px; line-height: 1.45; }
+.status-flow-side { margin: 10px 0 0; padding: 10px 12px; border-radius: 10px; background: var(--pink-50); display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
+.shortcut-list { margin: 0; display: flex; flex-direction: column; gap: 6px; }
+.shortcut-list div { display: grid; grid-template-columns: 130px 1fr; gap: 8px; align-items: baseline; }
+.shortcut-list dt, .shortcut-list dd { margin: 0; font-size: 13px; }
+
+/* Kartu sambutan */
+.welcome p { margin: 0 0 10px; line-height: 1.5; }
+.welcome-list { list-style: none; padding: 0; margin: 0 0 12px; display: grid; gap: 6px; }
+.welcome-list li { display: flex; gap: 8px; align-items: center; padding: 8px 10px; border-radius: 9px; background: var(--primary-50); color: var(--primary-700); font-weight: 600; font-size: 14px; }
+
+/* Arti status saat diarahkan kursor */
+.status-tip {
+  position: fixed; z-index: 1100; transform: translate(-50%, -100%); width: max-content; max-width: 250px;
+  background: var(--fg); color: var(--surface); border-radius: 9px; padding: 8px 10px; font-size: 12.5px; font-weight: 400;
+  line-height: 1.45; box-shadow: var(--shadow-pop); pointer-events: none; text-align: left; white-space: normal; letter-spacing: 0; text-transform: none;
+}
+.status-tip.below { transform: translate(-50%, 0); }
+.status-tip b { display: block; margin-bottom: 2px; }
+.status-tip small { display: block; margin-top: 4px; opacity: 0.75; }
+
+/* Keadaan kosong yang mengarahkan */
+.empty-state { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 6px; padding: 32px 16px; }
+.empty-state .empty-ic {
+  width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center; background: var(--primary-50); color: var(--primary); margin-bottom: 4px;
+}
+.empty-state b { font-size: 15px; }
+.empty-state p { margin: 0; color: var(--fg-2); max-width: 440px; line-height: 1.5; font-size: 14px; }
+.empty-state .actions { margin-top: 8px; justify-content: center; }
+
+/* Dashboard: Perlu tindakan Anda */
+.todo { margin: 0 0 18px; }
+.todo h2 { font-size: 15px; margin: 0 0 10px; }
+.todo-clear { display: flex; gap: 6px; align-items: center; margin: 0 0 10px; }
+.todo-clear svg { color: var(--teal); }
+.todo-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+.todo-card {
+  display: flex; gap: 12px; align-items: center; padding: 14px 16px; color: var(--fg); text-decoration: none;
+  border-left: 4px solid var(--primary); transition: transform 0.12s ease, box-shadow 0.12s ease;
+}
+.todo-card:hover { transform: translateY(-1px); box-shadow: var(--shadow-pop); }
+.todo-card.pink { border-left-color: var(--pink-600); }
+.todo-card.gray { border-left-color: var(--line); }
+.todo-card.zero { opacity: 0.65; }
+.todo-ic { width: 38px; height: 38px; border-radius: 10px; display: grid; place-items: center; flex: none; background: var(--primary-50); color: var(--primary); }
+.todo-card.pink .todo-ic { background: var(--pink-50); color: var(--pink-600); }
+.todo-card.gray .todo-ic { background: var(--gray-50); color: var(--fg-2); }
+.todo-text { display: flex; flex-direction: column; min-width: 0; }
+.todo-text b { font-size: 22px; line-height: 1.1; }
+.todo-text span { font-weight: 600; font-size: 14px; }
+.todo-text small { color: var(--fg-3); font-size: 12.5px; }
+
+/* Dashboard: Langkah pertama */
+.first-steps { margin-bottom: 18px; }
+.first-steps .guide-progress { margin: -4px 0 10px; }
+.first-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.first-list li { display: grid; grid-template-columns: 22px 1fr auto; gap: 10px; align-items: center; padding: 10px 0; border-top: 1px solid var(--line-soft); }
+.first-list li:first-child { border-top: 0; }
+.first-list li > svg { color: var(--fg-3); }
+.first-list li.done > svg { color: var(--teal); }
+.first-list li span { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.first-list li span .chip { align-self: flex-start; margin-top: 2px; }
+.first-list li small { color: var(--fg-3); font-size: 12.5px; }
+.first-list li.done b { color: var(--fg-3); text-decoration: line-through; }
+
+@media (max-width: 600px) {
+  .guide-center { width: 100vw; padding: 16px; }
+  .guide-item { grid-template-columns: 26px 1fr; }
+  .guide-item .btn { grid-column: 1 / -1; justify-self: stretch; justify-content: center; }
+  .shortcut-list div { grid-template-columns: 1fr; gap: 2px; }
+  .first-list li { grid-template-columns: 22px 1fr; }
+  .first-list li .btn { grid-column: 2; justify-self: start; }
+  .tour-menu { right: -60px; width: min(290px, calc(100vw - 32px)); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tour-spot.pulse, .guide-center { animation: none; }
+  .todo-card { transition: none; }
+}

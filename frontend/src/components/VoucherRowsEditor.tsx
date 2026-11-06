@@ -5,6 +5,7 @@ import { rupiah } from "../format";
 import type { DocumentDetail, VoucherTableRow } from "../types";
 import { askConfirm } from "./ConfirmDialog";
 import { Alert } from "./ui";
+import { HelpTip } from "./Tour";
 
 type Notice = { kind: "ok" | "info" | "error" | "warn"; text: string } | null;
 interface Part { key: string; text: string; amount: string | null; source: string }
@@ -158,7 +159,7 @@ export function VoucherRowsEditor({ doc, editable, onChange, onDirty, activePos 
     <div className="vrows">
       <section className="vrows-main" aria-label="Baris voucher">
         <div className="vrows-head">
-          <b>Baris yang dicetak di voucher</b>
+          <b>Baris yang dicetak di voucher <HelpTip guide={editable ? "P4" : "R2"} step="tabel" label="tabel voucher" /></b>
           {doc.voucher_rows_custom && <span className="chip">diatur PIC</span>}
           {activePos != null && <span className="chip teal">disorot: bukti {activePos}</span>}
           {editable && (

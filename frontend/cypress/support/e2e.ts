@@ -12,6 +12,11 @@ declare global {
   }
 }
 
+// Kartu sambutan panduan (Tahap 22) tidak ditampilkan saat test supaya tidak menutupi layar
+Cypress.on("window:before:load", (win) => {
+  win.localStorage.setItem("amiga.guide.welcomeOff", "1");
+});
+
 const tokens: Record<string, string> = {};
 
 Cypress.Commands.add("token", (email: string) => {

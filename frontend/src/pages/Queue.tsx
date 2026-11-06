@@ -5,7 +5,8 @@ import { api } from "../api";
 import { useAuth } from "../auth";
 import { DocumentTable } from "../components/DocumentTable";
 import { ReassignModal } from "../components/ReassignModal";
-import { Alert, Loading, useApi } from "../components/ui";
+import { Alert, EmptyState, Loading, useApi } from "../components/ui";
+import { openGuideCenter } from "../components/Tour";
 import { STATUS_LABEL, STATUS_ORDER, REQUEST_CATEGORIES } from "../format";
 import type { DashboardSummary, DocStatus, DocumentSummary } from "../types";
 
@@ -98,10 +99,16 @@ export function Queue() {
           {docs.loading && !docs.data ? <Loading /> : (
             <DocumentTable docs={docs.data ?? []} action={isLead ? (d) => (
               <span className="actions" style={{ justifyContent: "flex-end" }}>
-                {d.status === "READY_FOR_REVIEW" && <button className="btn sm" onClick={() => setReassign(d)}>Alihkan</button>}
+                {d.status === "READY_FOR_REVIEW" && <button className="btn sm" data-tour="reassign" onClick={() => setReassign(d)}>Alihkan</button>}
                 <Link className="btn sm" to={`/dokumen/${d.id}`}>Buka</Link>
               </span>
-            ) : undefined} />
+            ) : undefined}
+              empty={status || clientId || reviewerId || problem || dueSoon || q || category ? undefined : (
+                <EmptyState icon={<ClipboardCheck />} title="Antrean kosong"
+                            text="Belum ada dokumen yang diajukan. Dokumen muncul di sini setelah PIC menekan Ajukan untuk direview.">
+                  <button type="button" className="btn" onClick={openGuideCenter}>Lihat panduan</button>
+                </EmptyState>
+              )} />
           )}
         </section>
 

@@ -4,6 +4,7 @@ import { api } from "../api";
 import { plainNumber, rupiah } from "../format";
 import type { DocumentDetail, FileData, LineSuggestion, TaxRate, TaxSummary } from "../types";
 import { Alert, useApi } from "./ui";
+import { HelpTip } from "./Tour";
 
 type Notice = { kind: "ok" | "info" | "error" | "warn"; text: string } | null;
 type DocFile = DocumentDetail["files"][number];
@@ -229,7 +230,7 @@ export function TaxPanel({ doc, file, lines, total, disabled, onDirty, onChange,
   return (
     <div className="tax-panel">
       <div className="tax-head">
-        <div className="section-title">Pajak bukti {file.position}</div>
+        <div className="section-title">Pajak bukti {file.position} <HelpTip guide="P3" step="jenis" label="pajak per bukti dan DPP" /></div>
         {(suggestion || suggestions.some(Boolean)) && (
           <button type="button" className="btn sm" disabled={off} onClick={applySuggestion}
             title="Pasang jenis PPh dan DPP sesuai saran sistem ke bukti ini. Cara hitung yang Anda pilih tetap.">

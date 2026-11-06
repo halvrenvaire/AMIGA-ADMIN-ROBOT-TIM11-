@@ -4,9 +4,41 @@ import { AlertCircle, Check, CheckCircle2, ChevronDown, Info, Loader2, Search, X
 import { api } from "../api";
 import { STATUS_LABEL } from "../format";
 import type { DocStatus } from "../types";
+import { STATUS_HELP } from "./guides";
 
+/** Chip status. Saat diarahkan kursor (atau difokus) tampil arti status dan siapa yang bertindak (Tahap 22, U22.3). */
 export function StatusBadge({ status }: { status: DocStatus }) {
-  return <span className={`badge ${status}`} title={status}>{STATUS_LABEL[status]}</span>;
+  const [tip, setTip] = useState<{ x: number; y: number; below: boolean } | null>(null);
+  const help = STATUS_HELP[status];
+  const show = (el: HTMLElement) => {
+    const r = el.getBoundingClientRect();
+    const below = r.top < 90;
+    setTip({ x: Math.min(Math.max(r.left + r.width / 2, 130), window.innerWidth - 130), y: below ? r.bottom + 8 : r.top - 8, below });
+  };
+  return (
+    <span className={`badge ${status}`} onMouseEnter={(e) => show(e.currentTarget)} onMouseLeave={() => setTip(null)}
+          aria-label={help ? `${STATUS_LABEL[status]}: ${help.text} Bertindak: ${help.who}.` : STATUS_LABEL[status]}>
+      {STATUS_LABEL[status]}
+      {tip && help && createPortal(
+        <span className={`status-tip${tip.below ? " below" : ""}`} role="tooltip" style={{ left: tip.x, top: tip.y }}>
+          <b>{STATUS_LABEL[status]}</b> {help.text}<small>Bertindak: {help.who}</small>
+        </span>,
+        document.body,
+      )}
+    </span>
+  );
+}
+
+/** Keadaan kosong yang mengarahkan: satu kalimat dan tombol tindakan (Tahap 22, U22.2). */
+export function EmptyState({ icon, title, text, children }: { icon?: ReactNode; title: string; text?: ReactNode; children?: ReactNode }) {
+  return (
+    <div className="empty-state">
+      {icon && <span className="empty-ic" aria-hidden="true">{icon}</span>}
+      <b>{title}</b>
+      {text && <p>{text}</p>}
+      {children && <div className="actions">{children}</div>}
+    </div>
+  );
 }
 
 export function Alert({ kind = "error", children }: { kind?: "error" | "info" | "ok" | "warn"; children: ReactNode }) {

@@ -15,8 +15,10 @@ function Due({ due, done }: { due: string | null; done: boolean }) {
 
 type SortKey = "request_id" | "client" | "vendor_name" | "total" | "status" | "due_date" | "updated_at" | "assigned_reviewer";
 
-export function DocumentTable({ docs, showReviewer = true, action }: {
+export function DocumentTable({ docs, showReviewer = true, action, empty }: {
   docs: DocumentSummary[];
+  /** Tampilan bila daftar kosong (Tahap 22: keadaan kosong yang mengarahkan). */
+  empty?: React.ReactNode;
   showReviewer?: boolean;
   action?: (doc: DocumentSummary) => React.ReactNode;
 }) {
@@ -67,7 +69,7 @@ export function DocumentTable({ docs, showReviewer = true, action }: {
     });
   }, [docs, sortKey, sortAsc]);
 
-  if (!docs.length) return <div className="empty">Belum ada dokumen yang cocok.</div>;
+  if (!docs.length) return <>{empty ?? <div className="empty">Belum ada dokumen yang cocok.</div>}</>;
 
   const header = (k: SortKey, label: string, right = false) => {
     const active = sortKey === k;

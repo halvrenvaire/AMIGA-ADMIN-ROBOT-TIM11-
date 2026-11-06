@@ -11,7 +11,7 @@ import { Assistant } from "./Assistant";
 import { Clover, Logo } from "./Logo";
 import { ThemeToggle } from "../theme";
 import { initials } from "./ui";
-import { TourButton } from "./Tour";
+import { GuideHost, TourButton } from "./Tour";
 
 interface NavItem { to: string; label: string; icon: typeof FileText; roles: Role[] }
 
@@ -191,6 +191,7 @@ export function Layout() {
         <main className="content"><Outlet /></main>
       </div>
       <Assistant />
+      <GuideHost />
     </div>
   );
 }
