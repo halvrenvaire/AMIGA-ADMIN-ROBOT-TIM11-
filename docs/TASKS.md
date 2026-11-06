@@ -39,6 +39,7 @@ _Terakhir diperbarui: 6 Nov 2026_
 | 19 | Feedback tim 24 Okt: saran PPN + PPh otomatis masuk voucher, langkah pajak di bot Telegram, tutorial di dalam aplikasi, dokumentasi | Besar | 5/5 | ✅ |
 | 20 | Feedback 6 Nov: layar pengisian ala Accurate (layar penuh, pop up bukti, penanda kelengkapan), PPN dihapus, PPh dikurangi/ditambahkan per bukti, tabel dan lampiran voucher bisa diatur | Besar | 11/12 | 🔄 sisa reset data di database lokal (T20.11); `08ed446` |
 | 21 | Review Tahap 20 (6 Nov): tabel voucher bebas diubah (uraian PPh, baris tambahan, nominal PPh), sorot baris bukti aktif, unggah bukti tambahan di draf, dialog di dalam aplikasi, perbaikan Terapkan saran sistem, cara hitung PPh per voucher, tata letak lampiran global 1–10, lampiran ganda cukup sekali | Besar | 12/12 | ✅ |
+| 22 | Panduan dalam aplikasi per peran (PIC, Finance Reviewer, Service Lead): Pusat Panduan, alur lintas halaman yang membuka tab, penanda Klik/Isi/Periksa, bisa diputar ulang | Sedang | 0/7 | 📝 rencana, menunggu review |
 
 ---
 
@@ -413,6 +414,121 @@ Urutan: 6 (bug) → 7 → 3 → 1/2 → 8/9 → 4 → 5, supaya data pajak final
 - **Test**: `tests/test_tahap21.py` (10 test); test lama yang mengunci perilaku lama disesuaikan (`base_check`, cara hitung per voucher, tombol bot). 489 test backend lulus (18 test integrasi Bedrock tidak dijalankan), `tsc` dan `vite build` lulus, alur UI dicek dengan Playwright (desktop dan lebar 390px, tanpa dialog bawaan browser). Cypress belum dijalankan.
 - **Setelah tarik kode**: `cd backend && .venv/bin/alembic upgrade head`.
 
+## Tahap 22 — Panduan dalam aplikasi per peran (6 Nov 2026)
+
+Status: **rencana, menunggu review Naufal dan jawaban open questions (22.E).** Dibangun di atas tutorial per halaman Tahap 19 (T19.3, `components/Tour.tsx`).
+
+### 22.A Pemahaman permintaan
+
+1. **Tutorial per peran**, terutama PIC Klien dan Finance Reviewer: menyorot bagian layar yang harus **diklik** dan **diisi** oleh peran itu, dari awal sampai selesai.
+2. **Bisa diputar berkali-kali** sebagai acuan, tidak hanya sekali saat pertama masuk.
+3. Usulan perbaikan lain yang membuat dashboard lebih menarik dan mudah dipahami boleh diajukan (22.F).
+
+### 22.B Kondisi sekarang (Tahap 19) dan kekurangannya
+
+Tombol **?** di topbar sudah memutar tutorial **untuk halaman yang sedang dibuka** (Unggah, Detail dokumen, Antrean, daftar, Dashboard, Tarif pajak) dan bisa diputar ulang. Kekurangannya terhadap permintaan ini:
+
+| No | Kekurangan | Akibat |
+| --- | --- | --- |
+| 1 | Tutorial terikat ke satu halaman, tidak ada alur per peran lintas halaman | PIC tidak melihat urutan kerja utuh: unggah → periksa draf → pajak → tabel → lampiran → ajukan → perbaiki bila dikembalikan |
+| 2 | Langkah di tab yang tidak sedang dibuka (Pajak, Tabel voucher, Lampiran, Penanda tangan) **dilewati** karena bagiannya tidak tampil | Bagian terpenting Tahap 20–21 tidak pernah disorot |
+| 3 | Tutorial Detail dokumen sama untuk PIC dan Reviewer; langkah khusus Reviewer (tanda "dilihat", cek rekening, Setujui, Kembalikan dengan alasan) belum ada | Finance Reviewer tidak mendapat panduan keputusan |
+| 4 | Tidak ada penanda jenis tindakan | Pengguna tidak bisa membedakan "klik ini", "isi ini", dan "cukup diperiksa" |
+| 5 | Tidak ada daftar tutorial untuk dipilih ulang | Untuk mengulang satu topik (mis. hanya lampiran) harus membuka halaman yang tepat dulu |
+| 6 | Isi beberapa langkah sudah usang sejak Tahap 21 (cara hitung PPh per voucher, "+ Bukti", baris tambahan) | Tutorial tidak sesuai layar |
+
+### 22.C Rancangan
+
+**1. Pusat Panduan** (satu tempat untuk memutar ulang)
+- Tombol **?** di topbar membuka menu kecil: "Tutorial halaman ini" (perilaku lama) dan **"Semua panduan"**.
+- "Semua panduan" membuka panel samping berisi kartu panduan **untuk peran pengguna saja**. Setiap kartu menampilkan judul, jumlah langkah dan perkiraan menit, status (belum ditonton / sudah ditonton), serta tombol **Putar** atau **Putar lagi**.
+- Di panel yang sama: **Alur status voucher** (diagram kecil Draf → Siap ditinjau → Ada kendala → Disetujui → Dikirim ke klien, dengan siapa yang bertindak di tiap status) dan **Pintasan keyboard** (F2, Ctrl+S, Alt+←/→, Esc).
+
+**2. Panduan per peran (alur lintas halaman)**
+
+| Peran | Panduan | Isi utama (yang diklik / diisi) |
+| --- | --- | --- |
+| PIC Klien, Intake Support | P1. Membuat pengajuan voucher | Klien, kategori, Diajukan oleh, Disetujui oleh, mode baca AI, cara hitung PPh, file bukti, Simpan draf |
+| | P2. Memeriksa dan melengkapi draf | Tab bukti dan tanda lengkap, bukti asli (berdampingan/pop up/jendela terpisah), Informasi utama, rincian, uraian, Kelengkapan → Perbaiki, Simpan, "+ Bukti" |
+| | P3. Mengatur pajak | Cara hitung PPh (semua bukti), saran sistem, Terapkan saran sistem (per bukti / semua bukti), peringatan "cocokkan DPP" |
+| | P4. Mengatur tabel voucher dan lampiran | Ubah uraian/jumlah, baris biaya tambahan (Biaya Admin), gabung baris, baris keterangan; tata letak lampiran, halaman sama sekali saja, tampil/putar/urutan bukti; Lihat simulasi voucher |
+| | P5. Mengajukan dan menindaklanjuti kendala | Ajukan untuk direview, membaca alasan pengembalian di Info & kendala, perbaiki lalu ajukan ulang, Pengajuan Saya |
+| | P6. Profil dan bot Telegram (singkat) | Profil Diajukan oleh, tanda tangan elektronik, hubungkan bot |
+| Finance Reviewer | R1. Menemukan dokumen yang harus ditinjau | Peninjauan Saya, Dashboard Antrean, filter status/tenggat, Buka |
+| | R2. Meninjau voucher | Tab bukti "belum dilihat" → "dilihat", bukti asli, Data & rincian, Pajak (cara hitung, tanda "nominal PPh diubah PIC" dan "cocokkan DPP"), Tabel voucher, Lampiran, Lihat simulasi voucher |
+| | R3. Memutuskan | Kendala yang menahan persetujuan, centang cek rekening + catatan, **Setujui voucher**, **Kembalikan ke PIC** dengan alasan yang jelas |
+| Service Lead | L1. Memantau dan mengalihkan | Antrean, beban reviewer, Alihkan reviewer, Rekap voucher |
+
+System Admin tidak mendapat panduan baru (lihat Q22.4).
+
+**3. Langkah yang bisa membuka tab dan pindah halaman**
+- Setiap langkah boleh punya `route` (pindah halaman lebih dulu) dan `tab` (membuka tab form Detail dokumen lebih dulu), sehingga bagian di tab lain ikut tersorot, bukan dilewati.
+- Panduan yang butuh dokumen (P2–P5, R2–R3) memakai dokumen yang cocok milik pengguna: draf terbaru untuk PIC, dokumen "Siap ditinjau" terbaru untuk Reviewer. Bila belum ada, kartu menjelaskan bagian itu tanpa sorotan dan menawarkan tombol menuju Pembuatan Voucher atau Antrean (lihat Q22.1).
+- Posisi panduan disimpan di `sessionStorage`, jadi pindah halaman tidak memutus panduan.
+
+**4. Penanda tindakan di setiap langkah**
+- Label kecil di kartu: **Klik** (biru), **Isi** (hijau), **Periksa** (abu-abu), **Info**. Sorotan berdenyut pelan untuk langkah Klik dan Isi.
+- Bila langkahnya Klik, pengguna boleh mengklik bagian yang disorot untuk lanjut (opsional, lihat Q22.2). Panduan tidak pernah menyimpan, mengajukan, atau menyetujui sendiri.
+
+**5. Pertama kali masuk**
+- Sekali per pengguna per peran: kartu sambutan "Mulai panduan untuk peran Anda" dengan pilihan **Mulai** atau **Nanti saja**. Status "sudah ditonton" disimpan per akun di `localStorage` (`amiga.guide.<userId>`).
+
+**Efisien:** mesin sorotan, kartu, dan gaya `Tour.tsx` dipakai ulang. Isi panduan dipindah ke satu berkas data `components/guides.ts` supaya mudah diperbarui tanpa menyentuh logika. **Tidak ada perubahan backend, tidak ada library baru.**
+
+### 22.D Langkah perubahan
+
+| No | Berkas | Perubahan |
+| --- | --- | --- |
+| 1 | `components/guides.ts` (baru) | Data panduan: `Guide {id, roles, title, minutes, steps}`, `Step` ditambah `route`, `tab`, `action`, `needs` ("draft" / "review") |
+| 2 | `components/Tour.tsx` | `TourOverlay` menjalankan `route`/`tab` sebelum menyorot, label tindakan, simpan posisi di `sessionStorage`; isi tutorial halaman diperbarui ke Tahap 21; tombol ? menjadi menu |
+| 3 | `components/GuideCenter.tsx` (baru) | Panel Pusat Panduan: kartu per peran, status ditonton, alur status, pintasan keyboard |
+| 4 | `pages/DocumentPage.tsx` | Atribut `data-tour` pada tab form, tombol penting (Ajukan, Setujui, Kembalikan, cek rekening, + Bukti, cara hitung PPh); pendengar event `amiga:tour-tab` untuk membuka tab. Tidak ada perubahan perilaku |
+| 5 | `pages/Upload.tsx`, `VoucherRowsEditor.tsx`, `AttachmentsEditor.tsx`, `TaxPanel.tsx`, `pages/Queue.tsx` | Hanya atribut `data-tour` pada bagian yang disorot |
+| 6 | `components/Layout.tsx` | Kartu sambutan pertama kali |
+| 7 | `styles.css` | Gaya menu ?, panel Pusat Panduan, label tindakan, sorotan berdenyut, tampilan HP |
+
+### 22.E Test singkat
+
+| Test | Isi |
+| --- | --- |
+| Playwright per peran | Login sebagai PIC, Reviewer, Service Lead; putar setiap panduan sampai selesai; **gagal bila ada langkah yang sasarannya tidak ditemukan**, supaya panduan tidak diam-diam usang setelah layar berubah |
+| Putar ulang | Status "sudah ditonton" tersimpan; Putar lagi mulai dari langkah 1 |
+| Tanpa dokumen | Akun tanpa draf: panduan P2 tetap berjalan dengan kartu penjelasan dan tombol menuju Pembuatan Voucher |
+| HP 390px | Kartu tampil sebagai lembar bawah, tidak ada gulir samping |
+| Regresi | `tsc --noEmit`, `vite build`, `pytest` (backend tidak berubah) |
+
+### 22.F Open questions
+
+| ID | Pertanyaan | Saran saya |
+| --- | --- | --- |
+| Q22.1 | Panduan yang butuh dokumen memakai **dokumen nyata** pengguna (draf / siap ditinjau terbaru), atau sistem membuat **dokumen contoh** khusus latihan per pengguna (tidak bisa diajukan, tidak masuk laporan)? | Dokumen nyata + kartu penjelasan bila belum ada. Dokumen contoh lebih rapi untuk latihan, tetapi butuh perubahan backend (penanda contoh di semua daftar, laporan, dan nomor voucher) |
+| Q22.2 | Saat langkah Klik, pengguna **wajib** mengklik bagian yang disorot untuk lanjut (latihan interaktif), atau cukup tombol Lanjut? | Keduanya bisa: klik bagian yang disorot atau tombol Lanjut. Tidak dipaksa, supaya cepat saat hanya ingin mengingat |
+| Q22.3 | Kartu sambutan muncul otomatis saat pertama kali masuk? | Ya, sekali per peran, dengan Nanti saja |
+| Q22.4 | Peran selain PIC dan Finance Reviewer: Service Lead dapat panduan singkat (L1); System Admin tidak dibuatkan? | Ya |
+| Q22.5 | Panduan bot Telegram ikut dibuat (P6), atau cukup di User Guide Book? | Cukup kartu singkat di P6 (tanpa sorotan) yang menunjuk cara menghubungkan bot |
+
+### 22.G Usulan tambahan agar dashboard lebih mudah dipahami
+
+| ID | Usulan | Alasan | Ukuran |
+| --- | --- | --- | --- |
+| U22.1 | **Daftar "Langkah pertama"** di Dashboard untuk PIC baru: lengkapi profil Diajukan oleh, unggah tanda tangan, buat voucher pertama, hubungkan bot. Tercentang otomatis dari data, hilang setelah semua selesai | Pengguna baru langsung tahu apa yang harus disiapkan sebelum voucher pertama | Kecil (data sudah ada di `/me`) |
+| U22.2 | **Keadaan kosong yang mengarahkan**: daftar kosong menampilkan satu kalimat dan tombol (mis. "Belum ada pengajuan. Buat voucher pertama · Lihat panduan") | Sekarang hanya teks "tidak ada data" | Kecil |
+| U22.3 | **Penjelasan status saat diarahkan kursor**: chip status (Draf, Ada kendala, …) menampilkan arti dan siapa yang harus bertindak | Istilah status paling sering ditanyakan pengguna baru | Kecil |
+| U22.4 | **Ikon ⓘ di judul kolom penting** (DPP, cara hitung PPh, tata letak lampiran) yang membuka langkah panduan terkait langsung | Bantuan tepat di tempat bingungnya, tanpa memutar seluruh panduan | Sedang |
+| U22.5 | **Bagian "Perlu tindakan Anda"** di atas Dashboard: kartu jumlah draf belum diajukan dan dokumen dikembalikan (PIC), atau dokumen menunggu dan mendekati tenggat (Reviewer), masing-masing dengan tombol Buka | Dashboard sekarang berisi angka; pengguna masih harus mencari apa yang harus dikerjakan hari ini | Sedang |
+
+### 22.H Tugas
+
+| ID | Tugas | Status | Commit |
+| --- | --- | --- | --- |
+| T22.1 | Mesin panduan: `route`, `tab`, `action`, `needs`, posisi di `sessionStorage` | [ ] | — |
+| T22.2 | Isi panduan PIC (P1–P6) dan perbarui tutorial halaman ke Tahap 21 | [ ] | — |
+| T22.3 | Isi panduan Finance Reviewer (R1–R3) dan Service Lead (L1) | [ ] | — |
+| T22.4 | Pusat Panduan: menu ?, panel, status ditonton, alur status, pintasan keyboard | [ ] | — |
+| T22.5 | Kartu sambutan pertama kali | [ ] | — |
+| T22.6 | Usulan U22.x yang disetujui | [ ] | — |
+| T22.7 | Test Playwright per peran, typecheck, build, cek tampilan desktop dan HP; catat ke T8.8 (User Guide) | [ ] | — |
+
 ---
 
 ## Riwayat pembaruan
@@ -456,3 +572,4 @@ Urutan: 6 (bug) → 7 → 3 → 1/2 → 8/9 → 4 → 5, supaya data pajak final
 | 6 Nov 2026 | Tahap 21 ditambahkan (rencana, belum dieksekusi): 10 poin review Tahap 20, penyebab perbaikan, langkah, test, open questions Q21.1–Q21.8, usulan U21.1–U21.5 |
 | 6 Nov 2026 | Tahap 21 dieksekusi (T21.1–T21.12 selesai, belum di-commit): Terapkan saran sistem diperbaiki, PPh per voucher (web dan bot), tabel voucher bebas diubah dengan baris tambahan, unggah bukti di draf, dialog konfirmasi, lampiran global 1–10 dan halaman sama sekali saja |
 | 6 Nov 2026 | Hash `08ed446` diisi untuk Tahap 20 dan 21 (satu commit) |
+| 6 Nov 2026 | Tahap 22 ditambahkan (rencana, belum dieksekusi): panduan dalam aplikasi per peran, Pusat Panduan, open questions Q22.1–Q22.5, usulan U22.1–U22.5 |
