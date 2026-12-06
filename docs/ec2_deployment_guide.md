@@ -1,419 +1,440 @@
-# Panduan Lengkap Setup & Deploy AMIGA Robot Admin ke Amazon EC2
+# Panduan Deploy AMIGA Robot Admin ke Amazon EC2
 
-Dokumentasi ini mencakup panduan *end-to-end* implementasi, deployment, dan pemecahan masalah (*troubleshooting*) aplikasi **AMIGA Robot Admin** pada Amazon Web Services (AWS) EC2 Amazon Linux 2023.
+Panduan ini menjelaskan cara memasang **AMIGA Robot Admin** (dashboard web, API, database, dan bot Telegram) di satu server **Amazon EC2 dengan Amazon Linux 2023**, dari server kosong sampai bisa dibuka di browser.
 
-Panduan ini disusun berdasarkan pengalaman deployment nyata yang mencakup penanganan arsitektur *single port* (Port 80), PostgreSQL lokal, integrasi AWS Bedrock via IAM Role, Telegram Bot long polling, serta troubleshooting komprehensif atas kendala lingkungan *insecure context* (HTTP) dan *proxy buffering*.
+Terakhir diperbarui: 6 Desember 2026 (sesuai kode sampai Tahap 22, commit `64aa261`).
 
 ---
 
 ## Daftar Isi
 
-1. [Arsitektur Deployment](#1-arsitektur-deployment)
-2. [Prasyarat & Konfigurasi Awal AWS](#2-prasyarat--konfigurasi-awal-aws)
-3. [Langkah Deployment Langkah-demi-Langkah](#3-langkah-deployment-langkah-demi-langkah)
-4. [Konfigurasi Komponen Lanjutan](#4-konfigurasi-komponen-lanjutan)
-   - [A. Mengatur Telegram Bot](#a-mengatur-telegram-bot)
-   - [B. Menghapus / Menonaktifkan Telegram Bot](#b-menghapus--menonaktifkan-telegram-bot)
-   - [C. Panduan Restart Layanan (Backend, Frontend, dan Telegram Bot)](#c-panduan-restart-layanan-backend-frontend-dan-telegram-bot)
-5. [Troubleshooting & Solusi Masalah Nyata](#5-troubleshooting--solusi-masalah-nyata)
-   - [Kendala 1: Layar Hitam Kosong (Blank Screen) & `crypto.randomUUID is not a function`](#kendala-1-layar-hitam-kosong-blank-screen--cryptorandomuuid-is-not-a-function)
-   - [Kendala 2: Error Kompilasi TypeScript (`TS1005: '}' expected`) Akibat Escaping Bash `sed`](#kendala-2-error-kompilasi-typescript-ts1005--expected-akibat-escaping-bash-sed)
-   - [Kendala 3: Warning Nginx `an upstream response is buffered to a temporary file` & Ketiadaan Gzip](#kendala-3-warning-nginx-an-upstream-response-is-buffered-to-a-temporary-file--ketiadaan-gzip)
-   - [Kendala 4: Peringatan PostgreSQL `could not change directory ... Permission denied`](#kendala-4-peringatan-postgresql-could-not-change-directory--permission-denied)
-   - [Kendala 5: Browser Loading Selamanya / Timeout (Security Group Port 80)](#kendala-5-browser-loading-selamanya--timeout-security-group-port-80)
-   - [Kendala 6: Telegram Bot Error `409 Conflict: terminated by other getUpdates request`](#kendala-6-telegram-bot-error-409-conflict-terminated-by-other-getupdates-request)
-   - [Kendala 7: Error SQLAlchemy `e3q8` pada Step 5/8 (Migrasi Alembic)](#kendala-7-error-sqlalchemy-e3q8-pada-step-58-migrasi-alembic)
-   - [Kendala 8: Browser Otomatis Ter-redirect ke HTTPS (`ERR_CONNECTION_TIMED_OUT`)](#kendala-8-browser-otomatis-ter-redirect-ke-https-err_connection_timed_out)
-6. [Lembar Contek Operasional (Operational Cheat Sheet)](#6-lembar-contek-operasional-operational-cheat-sheet)
+0. [Apa yang berubah dari panduan lama](#0-apa-yang-berubah-dari-panduan-lama)
+1. [Gambaran arsitektur](#1-gambaran-arsitektur)
+2. [Persiapan di AWS Console](#2-persiapan-di-aws-console)
+3. [Menyiapkan server](#3-menyiapkan-server)
+4. [Mengambil kode](#4-mengambil-kode)
+5. [Database PostgreSQL](#5-database-postgresql)
+6. [Mengisi `backend/.env`](#6-mengisi-backendenv)
+7. [Backend: dependensi, migrasi, data awal](#7-backend-dependensi-migrasi-data-awal)
+8. [Frontend: build](#8-frontend-build)
+9. [Menjalankan aplikasi sebagai layanan systemd](#9-menjalankan-aplikasi-sebagai-layanan-systemd)
+10. [Nginx di port 80](#10-nginx-di-port-80)
+11. [Cek hasil deploy](#11-cek-hasil-deploy)
+12. [Update setelah ada kode baru](#12-update-setelah-ada-kode-baru)
+13. [Bot Telegram](#13-bot-telegram)
+14. [Opsional: HTTPS dengan domain, dan penyimpanan S3](#14-opsional-https-dengan-domain-dan-penyimpanan-s3)
+15. [Backup](#15-backup)
+16. [Troubleshooting](#16-troubleshooting)
+17. [Lembar contek](#17-lembar-contek)
 
 ---
 
-## 1. Arsitektur Deployment
+## 0. Apa yang berubah dari panduan lama
 
-Aplikasi didesain agar **Frontend, Backend API, Database, dan Telegram Bot** terintegrasi secara harmonis melalui satu pintu masuk publik di **Port 80 (HTTP)**:
+| Di panduan lama | Kenyataan sekarang |
+| --- | --- |
+| Langkah utama: `bash scripts/deploy_ec2.sh` setelah `git clone`. | Skrip sempat dikeluarkan dari repo (`.gitignore`, commit `3fc70ea`), sehingga tidak ikut `git clone`. Sekarang **dikembalikan ke repo** dan diperbarui. Cara cepat tetap `bash scripts/deploy_ec2.sh`; bagian 3 sampai 10 menjelaskan langkah yang sama secara manual. |
+| Aplikasi dan bot dijalankan dengan `nohup ... &` dan file `~/app.pid`. | Proses `nohup` **mati saat server restart** dan tidak hidup lagi sendiri. Skrip dan panduan sekarang memakai **systemd** (`amiga-web`, `amiga-bot`) supaya otomatis menyala setelah reboot dan restart sendiri bila crash. |
+| Batas unggahan nginx `110m`. | Voucher Reimburse sekarang boleh sampai **20 bukti × 10 MB** dalam satu unggahan (`MAX_REIMBURSE_FILES=20`). Batas nginx dinaikkan ke `210m`. |
+| Kendala 1 dan 2 (layar hitam `crypto.randomUUID`, patch dengan `sed`/Python). | Sudah diperbaiki di kode (`frontend/src/components/Assistant.tsx` memakai `genUUID()` dengan cadangan untuk HTTP). Tidak perlu patch lagi. |
+| Env yang dibahas hanya DB, JWT, AWS, Telegram. | Ada pengaturan baru: `AI_EXTRACTION_ENABLED` (matikan AI bila akses AWS dicabut), `AI_MAX_SCAN_PAGES`, `MAX_INVOICES_PER_VOUCHER`, `AI_SPLIT_*`, `BOT_API_BASE_URL`, `FRONTEND_URL`. |
+| Tidak ada catatan soal `VITE_API_URL`. | Frontend memanggil `import.meta.env.VITE_API_URL ?? "/api"`. Di EC2 **jangan** set `VITE_API_URL` saat build, supaya frontend memanggil `/api` di server yang sama. |
+| Tidak ada backup. | Ditambah cara backup database dan folder `storage/`. |
+
+Yang **tetap sama**: Amazon Linux 2023, PostgreSQL 15 lokal di `127.0.0.1`, satu proses `uvicorn app.serve:app` di `127.0.0.1:3000` yang menyajikan dashboard dan API (`/api`), nginx di port 80, Bedrock lewat **IAM role** (tanpa access key), Node 22 untuk build frontend.
+
+---
+
+## 1. Gambaran arsitektur
 
 ```
-                            Pengunjung / Browser Laptop
-                                         │
-                                         ▼ Port 80 (HTTP)
-                           ┌───────────────────────────┐
-                           │    Nginx Reverse Proxy    │
-                           │   (Gzip + Proxy Buffers)  │
-                           └─────────────┬─────────────┘
-                                         │ proxy_pass http://127.0.0.1:3000
-                                         ▼
-                           ┌───────────────────────────┐
-                           │   Uvicorn (app.serve:app) │
-                           ├─────────────┬─────────────┤
-                           │  Frontend   │ Backend API │
-                           │ (React SPA) │   (/api/*)  │
-                           └─────────────┴──────┬──────┘
-                                                │
-                   ┌────────────────────────────┼───────────────────────────┐
-                   ▼                            ▼                           ▼
-          ┌─────────────────┐          ┌─────────────────┐         ┌─────────────────┐
-          │ PostgreSQL 15   │          │  AWS Bedrock    │         │ Telegram Bot    │
-          │ 127.0.0.1:5432  │          │  (IAM Role EC2) │         │ (Long Polling)  │
-          │ (Aman, Internal)│          │  (Nova & Titan) │         │ (Outbound HTTPS)│
-          └─────────────────┘          └─────────────────┘         └─────────────────┘
+              Browser pengguna
+                     │  http://IP-PUBLIK  (port 80)
+                     ▼
+            ┌──────────────────┐
+            │      nginx       │  gzip, batas unggah 210 MB, timeout 180 dtk
+            └────────┬─────────┘
+                     │ proxy ke 127.0.0.1:3000
+                     ▼
+     ┌──────────────────────────────────┐
+     │ systemd: amiga-web               │
+     │ uvicorn app.serve:app            │
+     │  ├─ /api/*  → FastAPI (app.main) │
+     │  └─ lainnya → frontend/dist      │
+     └───────┬──────────────┬───────────┘
+             │              │
+             ▼              ▼
+   PostgreSQL 15      Amazon Bedrock (IAM role server)
+   127.0.0.1:5432     Nova Lite (baca invoice, asisten) + Titan Embed (indeks SOP)
+             ▲
+             │ (lewat API di 127.0.0.1:3000/api)
+   ┌─────────┴──────────┐
+   │ systemd: amiga-bot │  long polling keluar ke api.telegram.org
+   └────────────────────┘
+
+   File unggahan & voucher PDF: folder storage/ (atau S3 bila STORAGE_BACKEND=s3)
 ```
 
-- **Port 80 (Nginx)**: Menerima seluruh lalu lintas publik web browser, mengompres respons via Gzip, dan meneruskannya ke port lokal `3000`.
-- **Port 3000 (`backend/app/serve.py`)**: Proses terpadu FastAPI yang:
-  - Menyajikan antarmuka frontend React statis (`frontend/dist`) di root path (`/`).
-  - Me-mount API FastAPI di jalur `/api/*`.
-- **PostgreSQL 15**: Berjalan di `127.0.0.1:5432` secara terisolasi. Tidak dibuka ke internet demi keamanan.
-- **Amazon Bedrock**: Diakses tanpa `AWS_ACCESS_KEY` menggunakan kredensial otomatis dari **IAM Instance Profile / IAM Role** yang terpasang pada EC2.
-- **Telegram Bot (`bot.telegram_bot`)**: Menggunakan **long polling** (koneksi HTTPS keluar ke `api.telegram.org`), sehingga tidak membutuhkan port inbound khusus.
+- Hanya **port 80** (dan 443 bila memakai HTTPS) yang dibuka ke internet. Port 3000 dan 5432 hanya bisa diakses dari dalam server.
+- Bot Telegram tidak butuh port masuk karena memakai long polling.
+- Saat menyala, API membangun indeks SOP dari folder `docs/` memakai Bedrock. Bila Bedrock gagal, aplikasi tetap jalan dan `/api/health` melaporkan `degraded`.
 
 ---
 
-## 2. Prasyarat & Konfigurasi Awal AWS
+## 2. Persiapan di AWS Console
 
-### A. Konfigurasi EC2 Security Group
-Sebelum mengakses aplikasi dari internet, pastikan **Security Group** instance mengizinkan lalu lintas Port 80:
-1. Buka AWS Console > **EC2** > **Instances** > Pilih instance Anda.
-2. Buka tab **Security** > Klik nama **Security groups**.
-3. Di tab **Inbound rules**, klik **Edit inbound rules**.
-4. Tambahkan rule berikut:
-   - **Type**: `HTTP`
-   - **Port range**: `80`
-   - **Protocol**: `TCP`
-   - **Source**: `0.0.0.0/0` (Anywhere-IPv4)
-5. Klik **Save rules**.
+### A. Instance
 
-### B. Pastikan IAM Role Terpasang
-Instance EC2 harus memiliki IAM Role yang memiliki policy izin untuk Amazon Bedrock:
-- `bedrock:InvokeModel` (Model: `us.amazon.nova-lite-v1:0` dan `amazon.titan-embed-text-v2:0` di region `us-east-1` atau `ap-southeast-1`).
-- Jangan pernah memasukkan `AWS_ACCESS_KEY_ID` atau `AWS_SECRET_ACCESS_KEY` ke dalam file `.env` server.
+| Item | Rekomendasi |
+| --- | --- |
+| AMI | Amazon Linux 2023 (x86_64 atau arm64 sama-sama bisa) |
+| Tipe | Minimal `t3.small` (2 GB RAM). `t3.micro`/`t2.micro` (1 GB) masih bisa, tetapi wajib swap dan build frontend akan lambat. |
+| Disk | Minimal 20 GB gp3 |
+| Akses terminal | **Session Manager** (tanpa key pair), atau SSH dengan key pair |
+
+Bila memakai launch template dari mentor, ikuti aturannya (misalnya tag `Owner` diisi username AWS persis). Tunggu status **Running** dan **2/2 checks passed**, lalu catat **Public IPv4**.
+
+> IP publik berubah setiap kali instance di-*stop* lalu di-*start*. Bila butuh alamat tetap, pasang **Elastic IP**.
+
+### B. Security Group (inbound)
+
+| Type | Port | Source | Keterangan |
+| --- | --- | --- | --- |
+| HTTP | 80 | `0.0.0.0/0` | Wajib |
+| HTTPS | 443 | `0.0.0.0/0` | Hanya bila memasang domain + sertifikat (bagian 14) |
+| SSH | 22 | IP Anda saja (`x.x.x.x/32`) | Hanya bila tidak memakai Session Manager |
+
+Jangan buka port 3000 atau 5432.
+
+### C. IAM role untuk server
+
+Server memanggil Bedrock memakai **IAM role (instance profile)**, bukan access key. **Jangan pernah** mengisi `AWS_ACCESS_KEY`, `AWS_SECRET_ACCESS_KEY`, atau `AWS_ACCESS_KEY_ID` di `.env` server.
+
+Role yang terpasang di instance butuh:
+
+- `AmazonSSMManagedInstanceCore` (bila memakai Session Manager).
+- Izin Bedrock, contoh policy minimal:
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Action": ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"],
+      "Resource": [
+        "arn:aws:bedrock:*::foundation-model/amazon.nova-lite-v1:0",
+        "arn:aws:bedrock:*::foundation-model/amazon.titan-embed-text-v2:0",
+        "arn:aws:bedrock:*:*:inference-profile/us.amazon.nova-lite-v1:0"
+      ]
+    }
+  ]
+}
+```
+
+- Bila memakai S3 untuk file (bagian 14), tambahkan `s3:PutObject`, `s3:GetObject`, `s3:DeleteObject` untuk bucket tersebut.
+
+Pastikan juga **model access** untuk *Amazon Nova Lite* dan *Titan Text Embeddings V2* sudah aktif di Bedrock Console region `us-east-1`.
+
+Bila akses Bedrock belum ada atau dicabut, aplikasi tetap bisa dipakai dengan `AI_EXTRACTION_ENABLED=false` (lihat bagian 6): setiap unggahan menjadi draf yang diisi PIC secara manual, dan Asisten AI tidak berfungsi.
 
 ---
 
-## 3. Langkah Deployment Langkah-demi-Langkah
+## Cara cepat: satu skrip
 
-Semua perintah dijalankan melalui **AWS Systems Manager (SSM) Session Manager Terminal**.
+Setelah bagian 2 beres, cukup jalankan:
 
-### Langkah 1: Beralih ke User `ec2-user`
-Ketika membuka Session Manager, Anda akan login sebagai `ssm-user`. Wajib beralih ke `ec2-user`:
+```bash
+sudo su - ec2-user
+cloud-init status --wait
+git clone https://github.com/halvrenvaire/AMIGA-ADMIN-ROBOT-TIM11-.git
+cd AMIGA-ADMIN-ROBOT-TIM11-
+bash scripts/deploy_ec2.sh            # port 80 lewat nginx
+# atau tanpa nginx: PORT=3000 bash scripts/deploy_ec2.sh
+```
+
+Skrip `scripts/deploy_ec2.sh` mengerjakan bagian 3 sampai 11 secara otomatis dan aman dijalankan ulang. Di akhir, skrip menampilkan alamat aplikasi dan perintah untuk melihat password akun dummy (password tidak dicetak langsung supaya tidak tersimpan di log sesi). Bila skrip berhenti di satu langkah, baca pesan errornya lalu lihat bagian yang sesuai di bawah atau di [Troubleshooting](#16-troubleshooting).
+
+Bagian 3 sampai 10 berikut adalah langkah yang sama secara manual, berguna untuk memahami isinya atau memperbaiki satu bagian saja.
+
+---
+
+## 3. Menyiapkan server
+
+Buka terminal (EC2 Console → instance → **Connect** → **Session Manager**). Anda masuk sebagai `ssm-user`; pindah ke `ec2-user`:
+
 ```bash
 sudo su - ec2-user
 cloud-init status --wait
 ```
-> **Catatan:** `cloud-init status --wait` memastikan OS selesai melakukan inisialisasi awal paket dnf/yum.
 
-### Langkah 2: Clone Repository
+Semua perintah di bawah dijalankan sebagai `ec2-user`, **bukan root**.
+
+### Swap 2 GB
+
+Mencegah `pip install` dan `npm run build` berhenti dengan pesan `Killed` karena RAM habis:
+
 ```bash
+if [ ! -f /swapfile ]; then
+  sudo dd if=/dev/zero of=/swapfile bs=1M count=2048 status=progress
+  sudo chmod 600 /swapfile
+  sudo mkswap /swapfile
+fi
+sudo swapon /swapfile 2>/dev/null || true
+grep -q '^/swapfile' /etc/fstab || echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab
+free -h
+```
+
+### Paket sistem
+
+```bash
+sudo dnf install -y git nginx postgresql15-server postgresql15 python3.12 python3.12-pip
+python3.12 --version
+```
+
+> Bila `python3.12` tidak tersedia, pakai `python3.11 python3.11-pip` dan ganti `python3.12` dengan `python3.11` di langkah berikutnya. `requirements.txt` sudah menyesuaikan versi `numpy` untuk Python 3.11.
+
+### Node.js 22 (hanya untuk build frontend)
+
+```bash
+curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.3/install.sh | bash
+export NVM_DIR="$HOME/.nvm"; . "$NVM_DIR/nvm.sh"
+nvm install 22
+node --version   # v22.x
+```
+
+Vite 8 butuh Node 20.19+ atau 22.12+, jadi jangan memakai Node 18.
+
+---
+
+## 4. Mengambil kode
+
+```bash
+cd ~
 git clone https://github.com/halvrenvaire/AMIGA-ADMIN-ROBOT-TIM11-.git
 cd AMIGA-ADMIN-ROBOT-TIM11-
-```
-*(Bila repository bersifat privat, masukkan username GitHub dan Personal Access Token (PAT) saat diminta)*.
-
-### Langkah 3: Eksekusi Skrip Otomatisasi Deploy
-Jalankan skrip deployment bawaan:
-```bash
-bash scripts/deploy_ec2.sh
+git log --oneline -1
 ```
 
-Skrip ini secara otomatis:
-1. Membuat **Swap Memory 2 GB** (mencegah proses build dan instalasi dependensi terkena status *Killed/Out of Memory*).
-2. Memasang paket sistem: Git, Python 3.12/3.11, PostgreSQL 15, dan Nginx.
-3. Menginisialisasi PostgreSQL lokal dengan autentikasi `scram-sha-256`.
-4. Membuat file `backend/.env` dengan rahasia acak (`JWT_SECRET`, password database, dll).
-5. Memasang dependensi Python di virtualenv `.venv`, menjalankan migrasi Alembic, dan seeding data dummy (`seed.py`).
-6. Memvalidasi koneksi ke Amazon Bedrock via IAM Role.
-7. Memasang Node.js 22 via nvm dan mem-build frontend ke `frontend/dist`.
-8. Menjalankan Uvicorn di `127.0.0.1:3000` dan mengonfigurasi Nginx di port 80.
+Repo privat: saat diminta, isi username GitHub dan **Personal Access Token** (fine-grained, read-only untuk repo ini), bukan password akun. Jangan simpan token di file mana pun di repo.
 
-> **PENTING:** Di baris paling akhir, terminal akan mencetak **Password akun dummy**. Salin password tersebut untuk login.
+Semua path di panduan ini memakai `~/AMIGA-ADMIN-ROBOT-TIM11-`.
 
 ---
 
-## 4. Konfigurasi Komponen Lanjutan
+## 5. Database PostgreSQL
 
-### A. Mengatur Telegram Bot
-Secara default, token Telegram di `.env` masih kosong sehingga bot belum aktif. Untuk menyalakannya:
+### Inisialisasi dan ganti autentikasi ke password
 
-1. Buka file konfigurasi `.env`:
-   ```bash
-   nano backend/.env
-   ```
-2. Isi `TELEGRAM_BOT_TOKEN` dan `TELEGRAM_BOT_USERNAME`:
-   ```ini
-   TELEGRAM_BOT_TOKEN=123456789:ABCdefGHIjklmnoPQRstuVWXyz
-   TELEGRAM_BOT_USERNAME=amiga_online_ro_bot
-   ```
-   *(Gunakan username bot tanpa awalan `@`)*.
-3. Simpan file (`Ctrl+O`, `Enter`, lalu `Ctrl+X`).
-4. Restart server backend agar FastAPI memuat token Telegram baru dari `.env`:
-   ```bash
-   kill $(cat ~/app.pid) 2>/dev/null || true
-   cd ~/AMIGA-ADMIN-ROBOT-TIM11-/backend
-   nohup .venv/bin/uvicorn app.serve:app --host 127.0.0.1 --port 3000 --proxy-headers --forwarded-allow-ips 127.0.0.1 > ~/app.log 2>&1 &
-   echo $! > ~/app.pid
-   ```
-5. Jalankan bot di background:
-   ```bash
-   cd ~/AMIGA-ADMIN-ROBOT-TIM11-/backend
-   nohup .venv/bin/python -m bot.telegram_bot > ~/bot.log 2>&1 &
-   echo $! > ~/bot.pid
-   ```
-6. Pantau log bot:
-   ```bash
-   tail -f ~/bot.log
-   ```
-
-### B. Menghapus / Menonaktifkan Telegram Bot
-Jika ingin aplikasi web berjalan murni tanpa bot Telegram:
-1. Hentikan proses bot:
-   ```bash
-   pkill -f "bot.telegram_bot" 2>/dev/null || true
-   rm -f ~/bot.pid
-   ```
-2. Kosongkan nilai token di `backend/.env`:
-   ```bash
-   sed -i 's|^TELEGRAM_BOT_TOKEN=.*|TELEGRAM_BOT_TOKEN=|' ~/AMIGA-ADMIN-ROBOT-TIM11-/backend/.env
-   ```
-3. Restart server backend:
-   ```bash
-   kill $(cat ~/app.pid) 2>/dev/null || true
-   cd ~/AMIGA-ADMIN-ROBOT-TIM11-/backend
-   nohup .venv/bin/uvicorn app.serve:app --host 127.0.0.1 --port 3000 --proxy-headers --forwarded-allow-ips 127.0.0.1 > ~/app.log 2>&1 &
-   echo $! > ~/app.pid
-   ```
-
-### C. Panduan Restart Layanan (Backend, Frontend, dan Telegram Bot)
-
-Memahami cara kerja runtime aplikasi di EC2:
-- **Frontend (React SPA)** tidak berjalan sebagai Node server terpisah (bukan `npm run dev`), melainkan di-*build* menjadi aset statis di `frontend/dist` dan disajikan langsung oleh **Backend Uvicorn (`app.serve:app`)** di port 3000, lalu di-*proxy* oleh **Nginx** di port 80.
-- **Backend (FastAPI)** berjalan di background dengan PID tersimpan di file `~/app.pid`.
-- **Bot Telegram** berjalan sebagai proses background mandiri dengan PID tersimpan di file `~/bot.pid`.
-
-Berikut adalah panduan praktis untuk me-restart masing-masing komponen:
-
-#### 1. Cara Restart Backend Server (FastAPI / Uvicorn)
-Gunakan perintah ini setelah Anda mengubah kode Python di `backend/`, mengubah nilai konfigurasi `backend/.env`, atau setelah menjalankan migrasi database:
+Bawaan Amazon Linux memakai `ident`, sehingga aplikasi tidak bisa login dengan password. Ubah ke `scram-sha-256`:
 
 ```bash
-# 1. Hentikan proses backend lama
-kill $(cat ~/app.pid) 2>/dev/null || true
-pkill -f "uvicorn app.serve:app" 2>/dev/null || true
+sudo postgresql-setup --initdb
+sudo sed -i -E 's/^(host\s.*\s)(ident|trust)\s*$/\1scram-sha-256/' /var/lib/pgsql/data/pg_hba.conf
+sudo systemctl enable --now postgresql
+sudo systemctl restart postgresql
+```
 
-# 2. Jalankan kembali backend di background
+PostgreSQL bawaan hanya mendengar di `localhost`, jadi port 5432 tidak terbuka ke luar.
+
+### Buat user dan database
+
+Buat password acak, lalu simpan untuk langkah berikutnya:
+
+```bash
+DB_PASS="$(python3.12 -c 'import secrets; print(secrets.token_urlsafe(24))')"
+cd /tmp   # menghindari peringatan "could not change directory" dari user postgres
+sudo -u postgres psql -v ON_ERROR_STOP=1 <<SQL
+CREATE ROLE amiga LOGIN PASSWORD '$DB_PASS';
+CREATE DATABASE amiga_robot_admin OWNER amiga;
+SQL
+cd ~/AMIGA-ADMIN-ROBOT-TIM11-
+```
+
+---
+
+## 6. Mengisi `backend/.env`
+
+`backend/.env` berisi rahasia, **tidak pernah di-commit**, dan **dibuat langsung di server** (jangan menyalin `.env` dari laptop, karena isinya berbeda: user DB, alamat, dan kunci rahasia).
+
+Masih di terminal yang sama (variabel `$DB_PASS` dari langkah 5), jalankan:
+
+```bash
 cd ~/AMIGA-ADMIN-ROBOT-TIM11-/backend
-nohup .venv/bin/uvicorn app.serve:app --host 127.0.0.1 --port 3000 --proxy-headers --forwarded-allow-ips 127.0.0.1 > ~/app.log 2>&1 &
-echo $! > ~/app.pid
+rand() { python3.12 -c "import secrets; print(secrets.token_urlsafe($1))"; }
+TOKEN="$(curl -s -X PUT http://169.254.169.254/latest/api/token -H 'X-aws-ec2-metadata-token-ttl-seconds: 60')"
+PUBLIC_IP="$(curl -s -H "X-aws-ec2-metadata-token: $TOKEN" http://169.254.169.254/latest/meta-data/public-ipv4)"
 
-# 3. Verifikasi backend sudah aktif
-sleep 2
-curl -s http://127.0.0.1:3000/api/health
+umask 077
+cat > .env <<EOF
+# Dibuat di server. Jangan commit file ini.
+DATABASE_URL=postgresql+psycopg://amiga:${DB_PASS}@127.0.0.1:5432/amiga_robot_admin
+JWT_SECRET=$(rand 48)
+JWT_EXPIRE_MINUTES=480
+SEED_DEFAULT_PASSWORD=$(rand 12)
+REINDEX_API_KEY=$(rand 24)
+
+# File unggahan: folder storage/ di server
+STORAGE_BACKEND=local
+LOCAL_STORAGE_DIR=../storage
+
+# AWS: kredensial dari IAM role server. JANGAN isi access key di sini.
+AWS_REGION=us-east-1
+AWS_BUCKET=
+LLM_MODEL=us.amazon.nova-lite-v1:0
+LLM_REGION=us-east-1
+EMBED_MODEL=amazon.titan-embed-text-v2:0
+EMBED_REGION=us-east-1
+
+# false = AI tidak membaca invoice; setiap unggahan jadi draf yang diisi PIC manual
+AI_EXTRACTION_ENABLED=true
+AI_MAX_SCAN_PAGES=40
+MAX_INVOICES_PER_VOUCHER=30
+
+# Dashboard dan API satu alamat, jadi CORS cukup alamat server sendiri
+CORS_ORIGINS=http://${PUBLIC_IP}
+FRONTEND_URL=http://${PUBLIC_IP}
+
+# Bot Telegram (opsional, lihat bagian 13)
+TELEGRAM_BOT_TOKEN=
+TELEGRAM_BOT_USERNAME=amiga_ro_bot
+BOT_API_BASE_URL=http://127.0.0.1:3000/api
+EOF
+chmod 600 .env
+echo "Alamat aplikasi: http://${PUBLIC_IP}"
 ```
 
-Untuk memantau log aplikasi secara real-time:
-```bash
-tail -f ~/app.log
-```
+Catatan:
+
+- Server **menolak menyala** bila `JWT_SECRET` kosong atau kurang dari 32 karakter.
+- Daftar lengkap pengaturan beserta nilai bawaan ada di `backend/app/config.py` dan `backend/.env.example`.
+- Bila nanti memakai domain, ganti `CORS_ORIGINS` dan `FRONTEND_URL` dengan `https://domain-anda`.
 
 ---
 
-#### 2. Cara Update & "Restart" Frontend Server (React + Nginx)
-Karena frontend disajikan dari build statis `frontend/dist`, perubahan kode frontend (file di `frontend/src/`) memerlukan proses **build ulang**:
+## 7. Backend: dependensi, migrasi, data awal
 
 ```bash
-# Pindah ke direktori frontend dan aktifkan Node 22 via nvm
-cd ~/AMIGA-ADMIN-ROBOT-TIM11-/frontend
-export NVM_DIR="$HOME/.nvm"
-[ -s "$NVM_DIR/nvm.sh" ] && . "$NVM_DIR/nvm.sh"
-nvm use 22
-
-# Build bundle frontend ke frontend/dist
-NODE_OPTIONS=--max-old-space-size=1536 npm run build
-```
-
-*(Opsional)* Jika konfigurasi Nginx diubah atau ingin membersihkan cache buffer proxy:
-```bash
-sudo systemctl restart nginx
-```
-
-> **PENTING UNTUK BROWSER LAPTOP:** Setelah proses build selesai, buka browser Anda dan lakukan **Hard Refresh** dengan menekan **`Ctrl + F5`** (Windows) atau **`Cmd + Shift + R`** (Mac) agar browser memuat aset JavaScript/CSS terbaru dan membuang cache lama.
-
----
-
-#### 3. Cara Restart Bot Telegram
-Gunakan perintah ini setelah Anda mengubah token Telegram di `backend/.env` atau memperbarui skrip `bot/`:
-
-```bash
-# 1. Hentikan proses bot lama
-kill $(cat ~/bot.pid) 2>/dev/null || true
-pkill -f "bot.telegram_bot" 2>/dev/null || true
-
-# 2. Jalankan kembali bot di background
 cd ~/AMIGA-ADMIN-ROBOT-TIM11-/backend
-nohup .venv/bin/python -m bot.telegram_bot > ~/bot.log 2>&1 &
-echo $! > ~/bot.pid
-```
+python3.12 -m venv .venv
+.venv/bin/pip install --upgrade pip
+.venv/bin/pip install -r requirements.txt
 
-Untuk memantau log bot Telegram secara real-time:
-```bash
-tail -f ~/bot.log
-```
-
----
-
-#### 4. Cara Menjalankan Migrasi Database (Alembic Upgrade)
-Gunakan perintah ini setelah ada file migrasi baru di folder `backend/alembic/versions/` (misalnya setelah `git pull`):
-
-```bash
-# 1. Pindah ke direktori backend
-cd ~/AMIGA-ADMIN-ROBOT-TIM11-/backend
-
-# 2. Jalankan migrasi ke versi paling baru (head)
+# Buat semua tabel (migrasi Alembic)
 .venv/bin/alembic upgrade head
-
-# 3. (Opsional) Cek versi skema database saat ini
 .venv/bin/alembic current
 
-# 4. (Opsional) Sinkronkan data dummy jika diperlukan
+# Data awal: 2 klien dan akun dummy per peran (aman dijalankan ulang)
 .venv/bin/python seed.py
 ```
 
-> **Catatan:** Setelah migrasi selesai, lakukan restart backend (Uvicorn) agar FastAPI memuat skema ORM model yang baru.
-
----
-
-#### 5. Cara Restart Seluruh Layanan Sekaligus (All-in-One)
-Jika Anda baru saja melakukan `git pull` atau ingin me-restart seluruh tumpukan aplikasi secara bersih sekaligus (Alembic migration, Frontend build, Backend Uvicorn, Nginx, dan Bot):
+Akun dummy (`pic.alpha@amiga.test`, `reviewer1@amiga.test`, `lead@amiga.test`, `admin@amiga.test`, dll.) memakai password dari `SEED_DEFAULT_PASSWORD`:
 
 ```bash
-cd ~/AMIGA-ADMIN-ROBOT-TIM11-
-bash scripts/deploy_ec2.sh
+grep SEED_DEFAULT_PASSWORD .env
 ```
-*(Skrip deployment ini secara otomatis sudah menyertakan langkah `alembic upgrade head` pada Step 5/8).*
+
+### Cek akses Bedrock (opsional, disarankan)
+
+```bash
+.venv/bin/python - <<'PY'
+from app.config import settings
+from app.services.bedrock_client import BedrockClient
+b = BedrockClient()
+assert len(b.embed("tes")) == settings.embed_dimension
+print(b.generate("Jawab satu kata.", [{"role": "user", "content": "halo"}], max_tokens=5))
+print("Bedrock OK:", settings.llm_model, settings.embed_model)
+PY
+```
+
+Bila gagal dengan `AccessDeniedException`, periksa IAM role dan model access (bagian 2C). Aplikasi tetap bisa dijalankan; set `AI_EXTRACTION_ENABLED=false` bila AI memang belum bisa dipakai.
 
 ---
 
-## 5. Troubleshooting & Solusi Masalah Nyata
+## 8. Frontend: build
 
-Berikut adalah dokumentasi kendala nyata yang ditemukan saat proses deployment beserta solusi tuntasnya:
-
----
-
-### Kendala 1: Layar Hitam Kosong (Blank Screen) & `crypto.randomUUID is not a function`
-
-#### Gejala
-- Login berhasil dilakukan di `/login`.
-- URL berpindah ke `/dashboard`.
-- Halaman browser menampilkan **layar hitam kosong pekat** tanpa sidebar, navbar, atau teks apa pun.
-- Di konsol Developer Tools (F12) muncul error:
-  ```text
-  Uncaught TypeError: crypto.randomUUID is not a function
-      at Vo (index-Dq7nX541.js:11:58487)
-      at xs (index-Dq7nX541.js:8:54005)
-      at Object.useState (index-Dq7nX541.js:8:62048)
-  ```
-
-#### Penyebab
-Spesifikasi Web Cryptography API membatasi fungsi `crypto.randomUUID()` **hanya untuk Secure Contexts** (`https://` atau `http://localhost`). Ketika aplikasi diakses melalui IP publik dengan HTTP biasa (`http://13.214.210.41/`), browser menganggap konteks tidak aman (*insecure*) sehingga `crypto.randomUUID` bernilai `undefined`.
-
-Di dalam file `frontend/src/components/Assistant.tsx`, fungsi ini dipanggil pada inisialisasi state widget:
-```ts
-export const newSession = () => `web-${crypto.randomUUID()}`;
-```
-Karena komponen `Assistant` dimuat di dalam `Layout.tsx` yang membungkus semua halaman, React mengalami *fatal error* dan gagal merender seluruh DOM pohon aplikasi.
-
-#### Solusi Tuntas
-Ganti baris `newSession` pada [`frontend/src/components/Assistant.tsx`](file:///d:/Naufal/Personal/Own%20Project/belajar/main-alkademi/hackathon-main/AMIGA-ADMIN-ROBOT-TIM11-/frontend/src/components/Assistant.tsx#L24-L35) dengan fungsi fallback mandiri yang kompatibel dengan protokol HTTP:
-
-```typescript
-function genUUID(): string {
-  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
-    return crypto.randomUUID();
-  }
-  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
-    const r = (Math.random() * 16) | 0;
-    const v = c === "x" ? r : (r & 0x3) | 0x8;
-    return v.toString(16);
-  });
-}
-
-export const newSession = () => `web-${genUUID()}`;
-```
-
-Setelah mengubah kode, lakukan build ulang frontend:
 ```bash
 cd ~/AMIGA-ADMIN-ROBOT-TIM11-/frontend
-export NVM_DIR="$HOME/.nvm"
-[ -s "$NVM_DIR/nvm.sh" ] && . "$NVM_DIR/nvm.sh"
-nvm use 22
+export NVM_DIR="$HOME/.nvm"; . "$NVM_DIR/nvm.sh"; nvm use 22
+unset VITE_API_URL   # wajib kosong: frontend harus memanggil /api di server yang sama
+npm ci --no-audit --no-fund
 NODE_OPTIONS=--max-old-space-size=1536 npm run build
+ls dist/index.html
 ```
+
+Frontend tidak berjalan sebagai server Node. Hasil build di `frontend/dist` disajikan oleh backend (`app.serve`).
 
 ---
 
-### Kendala 2: Error Kompilasi TypeScript (`TS1005: '}' expected`) Akibat Escaping Bash `sed`
+## 9. Menjalankan aplikasi sebagai layanan systemd
 
-#### Gejala
-Saat menjalankan `npm run build`, muncul error:
-```text
-src/components/Assistant.tsx:24:70 - error TS1005: '}' expected.
-24 export const newSession = () => `web-${typeof crypto !== "undefined" export const newSession = () => ...
-```
-
-#### Penyebab
-Menggunakan perintah `sed -i` di terminal Bash yang berisi karakter template literal (`` ` ``) dan ekspresi `${...}` menyebabkan Bash salah menginterpretasikan tanda kurung kurawal sebagai *variable substitution*. Baris kode akhirnya ter-paste secara berulang dan merusak sintaks TypeScript.
-
-#### Solusi Tuntas
-Hindari penggunaan one-liner `sed` untuk kode JavaScript kompleks. Gunakan skrip Python inline dengan *quoted heredoc* (`<< 'EOF'`) yang kebal terhadap escaping shell:
+Bila sebelumnya aplikasi pernah dijalankan dengan `nohup` (cara lama), matikan dulu supaya port 3000 kosong:
 
 ```bash
-cd ~/AMIGA-ADMIN-ROBOT-TIM11-/frontend
-git checkout src/components/Assistant.tsx
+kill $(cat ~/app.pid 2>/dev/null) 2>/dev/null; pkill -f "uvicorn app.serve:app"
+kill $(cat ~/bot.pid 2>/dev/null) 2>/dev/null; pkill -f "bot.telegram_bot"
+rm -f ~/app.pid ~/bot.pid
+```
 
-python3 - << 'EOF'
-with open("src/components/Assistant.tsx", "r", encoding="utf-8") as f:
-    text = f.read()
+### Layanan web (dashboard + API)
 
-old_target = "export const newSession = () => `web-${crypto.randomUUID()}`;"
-replacement = """function genUUID(): string {
-  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
-    return crypto.randomUUID();
-  }
-  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
-    const r = (Math.random() * 16) | 0;
-    const v = c === "x" ? r : (r & 0x3) | 0x8;
-    return v.toString(16);
-  });
-}
+```bash
+sudo tee /etc/systemd/system/amiga-web.service >/dev/null <<'EOF'
+[Unit]
+Description=AMIGA Robot Admin (dashboard + API)
+After=network-online.target postgresql.service
+Wants=network-online.target
+Requires=postgresql.service
 
-export const newSession = () => `web-${genUUID()}`;"""
+[Service]
+User=ec2-user
+WorkingDirectory=/home/ec2-user/AMIGA-ADMIN-ROBOT-TIM11-/backend
+ExecStart=/home/ec2-user/AMIGA-ADMIN-ROBOT-TIM11-/backend/.venv/bin/uvicorn app.serve:app --host 127.0.0.1 --port 3000 --proxy-headers --forwarded-allow-ips 127.0.0.1
+Restart=always
+RestartSec=5
 
-if old_target in text:
-    text = text.replace(old_target, replacement)
-    with open("src/components/Assistant.tsx", "w", encoding="utf-8") as f:
-        f.write(text)
-    print("✓ Berhasil patch Assistant.tsx")
+[Install]
+WantedBy=multi-user.target
 EOF
+
+sudo systemctl daemon-reload
+sudo systemctl enable --now amiga-web
+sudo systemctl status amiga-web --no-pager
+```
+
+`--proxy-headers --forwarded-allow-ips 127.0.0.1` membuat aplikasi membaca IP asli pengunjung dari nginx, supaya batas percobaan login tetap per pengunjung.
+
+### Layanan bot Telegram
+
+Dibuat sekarang, tetapi baru dinyalakan setelah token diisi (bagian 13):
+
+```bash
+sudo tee /etc/systemd/system/amiga-bot.service >/dev/null <<'EOF'
+[Unit]
+Description=AMIGA Robot Admin - bot Telegram
+After=amiga-web.service
+Requires=amiga-web.service
+
+[Service]
+User=ec2-user
+WorkingDirectory=/home/ec2-user/AMIGA-ADMIN-ROBOT-TIM11-/backend
+ExecStart=/home/ec2-user/AMIGA-ADMIN-ROBOT-TIM11-/backend/.venv/bin/python -m bot.telegram_bot
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
+EOF
+sudo systemctl daemon-reload
 ```
 
 ---
 
-### Kendala 3: Warning Nginx `an upstream response is buffered to a temporary file` & Ketiadaan Gzip
-
-#### Gejala
-Di log `/var/log/nginx/error.log` muncul peringatan:
-```text
-[warn] 37011#37011: *20 an upstream response is buffered to a temporary file /var/lib/nginx/tmp/proxy/... while reading upstream, client: ..., request: "GET /assets/Metrics-DnsyPulC.js"
-```
-
-#### Penyebab
-1. Default buffer RAM Nginx (`proxy_buffer_size`) hanya 4 KB/8 KB.
-2. File chunk frontend yang besar (seperti Recharts atau bundle utama berukuran > 300 KB) melebihi kapasitas buffer RAM, sehingga Nginx terpaksa menulis ke disk sementara.
-3. Ketiadaan kompresi **Gzip** membuat browser klien mengunduh file JS mentah berukuran besar, berpotensi memicu transfer terputus (*`ERR_INCOMPLETE_CHUNKED_ENCODING`*).
-
-#### Solusi Tuntas
-Perbarui file `/etc/nginx/nginx.conf` dengan menambahkan konfigurasi Gzip dan alokasi buffer proxy RAM yang memadai (1 MB):
+## 10. Nginx di port 80
 
 ```bash
-sudo tee /etc/nginx/nginx.conf > /dev/null << 'EOF'
+[ -f /etc/nginx/nginx.conf.asli ] || sudo cp /etc/nginx/nginx.conf /etc/nginx/nginx.conf.asli
+sudo tee /etc/nginx/nginx.conf >/dev/null <<'EOF'
 user nginx;
 worker_processes auto;
 error_log /var/log/nginx/error.log notice;
@@ -427,20 +448,20 @@ http {
     sendfile on;
     server_tokens off;
 
-    # 1. Kompresi Gzip: Mengurangi ukuran transfer JS/CSS hingga 70-80%
     gzip on;
     gzip_vary on;
     gzip_proxied any;
     gzip_comp_level 6;
-    gzip_types text/plain text/css application/json application/javascript text/xml application/xml application/xml+rss text/javascript image/svg+xml;
     gzip_min_length 1024;
+    gzip_types text/plain text/css application/json application/javascript text/javascript text/xml application/xml image/svg+xml;
 
     server {
         listen 80 default_server;
         server_name _;
-        client_max_body_size 110m;
 
-        # 2. Buffer RAM agar response upstream tidak ditulis ke disk temporer
+        # Reimburse: sampai 20 bukti x 10 MB dalam satu unggahan
+        client_max_body_size 210m;
+
         proxy_buffering on;
         proxy_buffer_size 128k;
         proxy_buffers 8 128k;
@@ -452,6 +473,7 @@ http {
             proxy_set_header Host $host;
             proxy_set_header X-Forwarded-For $remote_addr;
             proxy_set_header X-Forwarded-Proto $scheme;
+            # Pembacaan AI dan Asisten bisa butuh puluhan detik
             proxy_read_timeout 180s;
             proxy_send_timeout 180s;
         }
@@ -459,142 +481,253 @@ http {
 }
 EOF
 
-sudo nginx -t && sudo systemctl restart nginx
+sudo nginx -t && sudo systemctl enable --now nginx && sudo systemctl restart nginx
 ```
+
+`X-Forwarded-For` sengaja diisi ulang dengan `$remote_addr` (bukan ditambahkan), supaya pengunjung tidak bisa memalsukan IP-nya.
 
 ---
 
-### Kendala 4: Peringatan PostgreSQL `could not change directory ... Permission denied`
+## 11. Cek hasil deploy
 
-#### Gejala
-Saat eksekusi skrip deploy muncul log:
-```text
-could not change directory to "/home/ec2-user/AMIGA-ADMIN-ROBOT-TIM11-": Permission denied
-✓ PostgreSQL 15.19 berjalan
-✓ Database amiga_robot_admin dan user amiga siap
-```
+Di server:
 
-#### Analisis & Solusi
-Pesan ini muncul karena `sudo -u postgres psql ...` dijalankan saat direktori aktif berada di dalam `/home/ec2-user`. Linux membatasi user `postgres` membuka direktori home milik `ec2-user`.
-
-> **Status:** Peringatan ini **TIDAK berbahaya**. Eksekusi SQL berhasil 100% via stdin pipes. Jika ingin menghilangkan warning ini sepenuhnya, skrip dapat berpindah ke folder `/tmp` sebelum memanggil `sudo -u postgres`.
-
----
-
-### Kendala 5: Browser Loading Selamanya / Timeout (Security Group Port 80)
-
-#### Gejala
-Browser laptop berputar tanpa henti (*infinite loading*) lalu berakhir dengan pesan `ERR_CONNECTION_TIMED_OUT`.
-
-#### Solusi
-Buka AWS Management Console > EC2 > Security Groups. Pastikan port **80 (HTTP)** telah diizinkan dari sumber `0.0.0.0/0`. Periksa juga apakah firewall instance (iptables/firewalld) aktif dan memblokir port tersebut:
 ```bash
-sudo iptables -L -n | grep 80
+curl -s http://127.0.0.1:3000/api/health; echo
+curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1/
 ```
+
+Hasil yang diharapkan: health berisi `"database":"ok"` (dan `"status":"ok"` bila Bedrock berhasil membangun indeks SOP), dan halaman utama `200`.
+
+Di laptop, buka **`http://IP-PUBLIK`** (pastikan `http://`, bukan `https://`). Dokumentasi API ada di `http://IP-PUBLIK/api/docs`.
+
+Login dengan salah satu akun dummy dan password dari `grep SEED_DEFAULT_PASSWORD ~/AMIGA-ADMIN-ROBOT-TIM11-/backend/.env`.
+
+> **Keamanan:** server ini terbuka ke internet. Gunakan data dummy saja, jangan bagikan password di grup, dan ganti password akun dummy bila server dipakai lebih lama.
 
 ---
 
-### Kendala 6: Telegram Bot Error `409 Conflict: terminated by other getUpdates request`
+## 12. Update setelah ada kode baru
 
-#### Gejala
-Di log `~/bot.log` muncul error berulang:
-```text
-httpx.HTTPStatusError: Client error '409 Conflict' for url 'https://api.telegram.org/bot.../getUpdates'
+Cara paling mudah:
+
+```bash
+cd ~/AMIGA-ADMIN-ROBOT-TIM11-
+git pull --ff-only
+bash scripts/deploy_ec2.sh
 ```
 
-#### Penyebab
-Telegram Bot API melarang lebih dari satu proses melakukan *long polling* secara bersamaan pada token bot yang sama. Hal ini biasa terjadi jika bot masih berjalan di laptop lokal pengembang saat bot di server EC2 dinyalakan.
+Atau, bila server dipasang secara manual, simpan skrip update berikut sebagai `~/update-amiga.sh` sekali saja:
 
-#### Solusi
-1. Matikan bot di laptop lokal Anda (Ctrl+C di terminal lokal).
-2. Di server EC2, restart bot:
+```bash
+cat > ~/update-amiga.sh <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+cd ~/AMIGA-ADMIN-ROBOT-TIM11-
+git pull --ff-only
+
+cd backend
+.venv/bin/pip install -q -r requirements.txt
+.venv/bin/alembic upgrade head
+
+cd ../frontend
+export NVM_DIR="$HOME/.nvm"; . "$NVM_DIR/nvm.sh"; nvm use 22 >/dev/null
+unset VITE_API_URL
+npm ci --no-audit --no-fund --loglevel=error
+NODE_OPTIONS=--max-old-space-size=1536 npm run build
+
+sudo systemctl restart amiga-web
+if systemctl is-enabled --quiet amiga-bot 2>/dev/null; then sudo systemctl restart amiga-bot; fi
+sleep 3
+curl -s http://127.0.0.1:3000/api/health; echo
+EOF
+chmod +x ~/update-amiga.sh
+```
+
+Setiap ada perubahan di GitHub:
+
+```bash
+~/update-amiga.sh
+```
+
+Lalu di browser tekan **Ctrl+F5** (Windows) atau **Cmd+Shift+R** (Mac) supaya aset lama tidak dipakai.
+
+Sebaiknya backup database dulu sebelum update yang membawa migrasi baru (bagian 15).
+
+### Pindah dari cara lama (`nohup`)
+
+Server yang dulu dipasang dengan versi lama skrip (proses `nohup`, file `~/app.pid` dan `~/bot.pid`) cukup di-update lalu menjalankan `bash scripts/deploy_ec2.sh` versi baru. Skrip akan menghentikan proses lama dan memasang layanan systemd sendiri.
+
+---
+
+## 13. Bot Telegram
+
+1. **Matikan bot di laptop dulu.** Telegram hanya mengizinkan satu proses memakai token yang sama; bila dua berjalan, keduanya mendapat error `409 Conflict`.
+2. Isi token dari @BotFather di server:
+
    ```bash
-   pkill -f "bot.telegram_bot" 2>/dev/null || true
-   cd ~/AMIGA-ADMIN-ROBOT-TIM11-/backend
-   nohup .venv/bin/python -m bot.telegram_bot > ~/bot.log 2>&1 &
-   echo $! > ~/bot.pid
+   nano ~/AMIGA-ADMIN-ROBOT-TIM11-/backend/.env
    ```
 
----
+   ```ini
+   TELEGRAM_BOT_TOKEN=<token dari BotFather>
+   TELEGRAM_BOT_USERNAME=<username bot tanpa @>
+   BOT_API_BASE_URL=http://127.0.0.1:3000/api
+   FRONTEND_URL=http://IP-PUBLIK
+   ```
 
-### Kendala 7: Error SQLAlchemy `e3q8` pada Step 5/8 (Migrasi Alembic)
+   Token adalah rahasia: siapa pun yang memegangnya bisa mengendalikan bot. Jangan menaruhnya di repo, chat, atau dokumen.
 
-#### Gejala
-Pada saat eksekusi `bash scripts/deploy_ec2.sh`, proses terhenti mendadak di langkah `5/8` dengan output hanya berupa satu baris URL:
-```text
-==> 5/8 Backend: dependensi, migrasi database, data dummy
-(Background on this error at: https://sqlalche.me/e/20/e3q8)
+3. Restart web (supaya API membaca token untuk fitur tautan akun), lalu nyalakan bot:
+
+   ```bash
+   sudo systemctl restart amiga-web
+   sudo systemctl enable --now amiga-bot
+   journalctl -u amiga-bot -f
+   ```
+
+   Log yang benar berisi `Bot @... berjalan. API AMIGA: http://127.0.0.1:3000/api`.
+
+**Mematikan bot:**
+
+```bash
+sudo systemctl disable --now amiga-bot
+sed -i 's|^TELEGRAM_BOT_TOKEN=.*|TELEGRAM_BOT_TOKEN=|' ~/AMIGA-ADMIN-ROBOT-TIM11-/backend/.env
+sudo systemctl restart amiga-web
 ```
 
-#### Penyebab
-1. **Penyembunyian Log Error (`tail -1`)**: Di skrip `deploy_ec2.sh`, pemanggilan `.venv/bin/alembic upgrade head` di-pipe ke `tail -1`. Akibatnya, seluruh jejak pesan error (traceback) terpotong dan hanya baris penutup SQLAlchemy yang tercetak ke layar.
-2. **Kredensial Database Tidak Cocok**: Tautan `https://sqlalche.me/e/20/e3q8` merujuk pada **`OperationalError`** (koneksi/autentikasi database gagal). Ini terjadi apabila file `backend/.env` sudah ada sebelum skrip berjalan (misalnya hasil *copy-paste* dari laptop lokal) yang menggunakan user `postgres` (misal: `DATABASE_URL=postgresql+psycopg://postgres:a@localhost:5432/...`). Sedangkan di EC2, PostgreSQL dikonfigurasi dengan user **`amiga`** dan otentikasi kata sandi `scram-sha-256`. Saat Alembic mencoba login dengan user `postgres`, PostgreSQL menolaknya (*password authentication failed*).
-
-#### Solusi
-- **Solusi Utama (Rekomendasi)**: Hapus file `backend/.env` di EC2 lalu jalankan ulang skrip deploy agar skrip men-generate kredensial resmi secara otomatis:
-  ```bash
-  rm ~/AMIGA-ADMIN-ROBOT-TIM11-/backend/.env
-  bash scripts/deploy_ec2.sh
-  ```
-- **Solusi Alternatif (Manual)**: Buka `backend/.env` di EC2 dan sesuaikan user di `DATABASE_URL` agar menggunakan user `amiga`:
-  ```ini
-  DATABASE_URL=postgresql+psycopg://amiga:<password_amiga>@127.0.0.1:5432/amiga_robot_admin
-  ```
-
 ---
 
-### Kendala 8: Browser Otomatis Ter-redirect ke HTTPS (`ERR_CONNECTION_TIMED_OUT`)
+## 14. Opsional: HTTPS dengan domain, dan penyimpanan S3
 
-#### Gejala
-Saat membuka alamat IP publik server (misalnya `http://13.212.201.121/login`), browser otomatis mengubah URL menjadi `https://13.212.201.121/login`, loading lama, lalu gagal dengan pesan:
-```text
-This site can’t be reached
-13.212.201.121 took too long to respond.
-ERR_CONNECTION_TIMED_OUT
+### HTTPS
+
+Dibutuhkan bila aplikasi dipakai sungguhan. Syarat: punya domain, record DNS `A` mengarah ke Elastic IP server, dan port 443 dibuka di Security Group.
+
+```bash
+sudo dnf install -y certbot python3-certbot-nginx
+# Ganti "server_name _;" di /etc/nginx/nginx.conf menjadi "server_name domain-anda;" lalu:
+sudo nginx -t && sudo systemctl reload nginx
+sudo certbot --nginx -d domain-anda
 ```
 
-#### Penyebab
-1. **Fitur Keamanan Browser (Brave Shields / HTTPS-First Mode)**: Browser modern seperti **Brave Browser** memiliki fitur bawaan *Upgrade connections to HTTPS* (HTTPS Everywhere). Chrome dan Edge juga memiliki fitur serupa (*"Always use secure connections"*). Fitur ini otomatis memaksa setiap koneksi HTTP biasa menjadi HTTPS.
-2. **Server EC2 Hanya Membuka Port 80 (HTTP)**: Karena deployment awal tidak memasang sertifikat SSL/TLS domain pada port 443, permintaan HTTPS ke port 443 akan diabaikan/didrop oleh Security Group AWS EC2, sehingga browser mengalami *Connection Timed Out*.
+Setelah itu ubah di `backend/.env`: `CORS_ORIGINS=https://domain-anda` dan `FRONTEND_URL=https://domain-anda`, lalu `sudo systemctl restart amiga-web amiga-bot`.
 
-#### Solusi Tuntas
-- **Solusi 1 (Khusus Brave Browser - Paling Cepat)**:
-  1. Klik ikon **Kepala Singa (Brave Shields)** di sebelah kanan address bar.
-  2. Matikan toggle **Shields** untuk alamat IP tersebut, atau klik menu dropdown di bawahnya dan matikan opsi **"Upgrade connections to HTTPS"**.
-  3. Muat ulang halaman (*Reload*).
-- **Solusi 2 (Ketik Awalan `http://` Eksplisit)**:
-  Ketikkan alamat lengkap di address bar dengan protokol HTTP biasa:
-  ```text
-  http://13.212.201.121/login
-  ```
-  *(Pastikan tertulis `http://`, bukan `https://`)*.
-- **Solusi 3 (Buka di Private / Incognito Window)**:
-  Buka jendela baru dengan **`Ctrl + Shift + N`** (Private Window) untuk memastikan ekstensi atau cache browser tidak memaksa redirect.
-- **Solusi 4 (Matikan 'Always use secure connections' di Settings Browser)**:
-  - Di Brave: buka `brave://settings/security` -> Nonaktifkan **"Always use secure connections"**.
-  - Di Chrome: buka `chrome://settings/security` -> Nonaktifkan **"Always use secure connections"**.
+> Bila paket `python3-certbot-nginx` tidak tersedia di versi Amazon Linux Anda, pasang certbot lewat `pip` di virtualenv tersendiri sesuai petunjuk resmi certbot.
+
+### Penyimpanan file di S3
+
+Bawaan: file unggahan dan voucher PDF disimpan di `~/AMIGA-ADMIN-ROBOT-TIM11-/storage`, yang ikut hilang bila instance di-*terminate*. Untuk menyimpannya di S3:
+
+1. Buat bucket privat (region sama, misalnya `us-east-1`) dan beri IAM role server izin `s3:PutObject`, `s3:GetObject`, `s3:DeleteObject` untuk bucket itu.
+2. Di `backend/.env`: `STORAGE_BACKEND=s3` dan `AWS_BUCKET=nama-bucket`, lalu `sudo systemctl restart amiga-web`.
+
+File lama di folder `storage/` tidak otomatis dipindah ke S3.
 
 ---
 
-## 6. Lembar Contek Operasional (Operational Cheat Sheet)
+## 15. Backup
 
-Gunakan perintah-perintah berikut untuk pemeliharaan rutin di terminal SSM EC2:
+Yang perlu dibackup: **database** dan **folder `storage/`** (bila memakai penyimpanan lokal). Jangan simpan backup di dalam repo (`backups/` sudah diabaikan git).
 
-| Kebutuhan | Perintah Terminal |
-| :--- | :--- |
-| **Restart Backend (Uvicorn)** | `kill $(cat ~/app.pid) 2>/dev/null; pkill -f "uvicorn app.serve:app" 2>/dev/null; cd ~/AMIGA-ADMIN-ROBOT-TIM11-/backend && nohup .venv/bin/uvicorn app.serve:app --host 127.0.0.1 --port 3000 --proxy-headers --forwarded-allow-ips 127.0.0.1 > ~/app.log 2>&1 & echo $! > ~/app.pid` |
-| **Build Ulang / Restart Frontend** | `cd ~/AMIGA-ADMIN-ROBOT-TIM11-/frontend && export NVM_DIR="$HOME/.nvm" && [ -s "$NVM_DIR/nvm.sh" ] && . "$NVM_DIR/nvm.sh" && nvm use 22 && NODE_OPTIONS=--max-old-space-size=1536 npm run build` *(lalu tekan `Ctrl + F5` di browser)* |
-| **Restart Bot Telegram** | `kill $(cat ~/bot.pid) 2>/dev/null; pkill -f "bot.telegram_bot" 2>/dev/null; cd ~/AMIGA-ADMIN-ROBOT-TIM11-/backend && nohup .venv/bin/python -m bot.telegram_bot > ~/bot.log 2>&1 & echo $! > ~/bot.pid` |
-| **Restart Nginx Reverse Proxy** | `sudo systemctl restart nginx` |
-| **Restart Seluruh Layanan (All-in-One)** | `cd ~/AMIGA-ADMIN-ROBOT-TIM11- && bash scripts/deploy_ec2.sh` |
-| **Update Aplikasi Pasca Git Pull** | `cd ~/AMIGA-ADMIN-ROBOT-TIM11- && git pull && bash scripts/deploy_ec2.sh` |
-| **Cek Log Backend (Uvicorn)** | `tail -f ~/app.log` |
-| **Cek Log Telegram Bot** | `tail -f ~/bot.log` |
-| **Cek Log Error Nginx** | `sudo tail -f /var/log/nginx/error.log` |
-| **Cek Log Akses Nginx** | `sudo tail -f /var/log/nginx/access.log` |
-| **Cek Status Service Nginx** | `sudo systemctl status nginx` |
-| **Health Check API Internal** | `curl -s http://127.0.0.1/api/health \| jq .` |
-| **Migrasi Database (Alembic)** | `cd ~/AMIGA-ADMIN-ROBOT-TIM11-/backend && .venv/bin/alembic upgrade head` |
-| **Cek Versi Migrasi DB** | `cd ~/AMIGA-ADMIN-ROBOT-TIM11-/backend && .venv/bin/alembic current` |
-| **Seed / Reset Akun Dummy** | `cd ~/AMIGA-ADMIN-ROBOT-TIM11-/backend && .venv/bin/python seed.py` |
-| **Melihat Password Akun Dummy** | `grep SEED_DEFAULT_PASSWORD ~/AMIGA-ADMIN-ROBOT-TIM11-/backend/.env` |
+```bash
+mkdir -p ~/backups
+cd /tmp && sudo -u postgres pg_dump -Fc amiga_robot_admin > ~/backups/amiga-$(date +%F-%H%M).dump
+tar czf ~/backups/storage-$(date +%F-%H%M).tgz -C ~/AMIGA-ADMIN-ROBOT-TIM11- storage
+ls -lh ~/backups
+```
+
+Pulihkan database dari backup:
+
+```bash
+sudo systemctl stop amiga-bot amiga-web
+cd /tmp && sudo -u postgres pg_restore --clean --if-exists -d amiga_robot_admin < ~/backups/amiga-YYYY-MM-DD-HHMM.dump
+sudo systemctl start amiga-web amiga-bot
+```
+
+Sebelum *terminate* instance, unduh backup ke tempat lain (misalnya `aws s3 cp` ke bucket privat).
+
+---
+
+## 16. Troubleshooting
+
+### Browser loading terus lalu `ERR_CONNECTION_TIMED_OUT`
+
+- Security Group belum membuka port 80 (bagian 2B).
+- Browser memaksa `https://` (Brave Shields, atau "Always use secure connections" di Chrome/Edge). Ketik lengkap `http://IP-PUBLIK`, coba jendela Incognito, atau matikan opsi itu untuk alamat ini. Solusi permanen: pasang HTTPS (bagian 14).
+- IP publik berubah setelah instance di-stop/start. Cek IP terbaru di EC2 Console.
+
+### `502 Bad Gateway`
+
+Aplikasi di port 3000 tidak berjalan.
+
+```bash
+sudo systemctl status amiga-web --no-pager
+journalctl -u amiga-web -n 80 --no-pager
+```
+
+Penyebab yang sering muncul di log:
+
+- `JWT_SECRET di .env wajib diisi minimal 32 karakter` → isi `JWT_SECRET` (bagian 6).
+- `password authentication failed for user ...` atau tautan `sqlalche.me/e/20/e3q8` → `DATABASE_URL` tidak cocok dengan user/password PostgreSQL. Biasanya karena `.env` disalin dari laptop (user `postgres`). Samakan dengan user `amiga` dan password yang dibuat di bagian 5, atau ganti password role: `cd /tmp && sudo -u postgres psql -c "ALTER ROLE amiga PASSWORD 'password-baru';"`.
+- `address already in use` → masih ada proses lama dari cara `nohup`. Jalankan perintah "matikan proses lama" di bagian 9.
+
+### `503 Frontend belum di-build`
+
+Folder `frontend/dist` belum ada. Jalankan bagian 8, lalu `sudo systemctl restart amiga-web`.
+
+### `413 Request Entity Too Large` saat unggah
+
+Batas `client_max_body_size` di nginx terlalu kecil. Pastikan `210m` (bagian 10), lalu `sudo nginx -t && sudo systemctl reload nginx`.
+
+### `/api/health` berstatus `degraded`
+
+- `"database":"unreachable"` → PostgreSQL mati: `sudo systemctl status postgresql`.
+- Database `ok` tapi indeks RAG belum ada → Bedrock gagal dipanggil saat startup (IAM role, model access, atau region). Lihat `journalctl -u amiga-web | grep -i bedrock`. Setelah izin diperbaiki, restart `amiga-web`.
+
+### Pembacaan invoice AI gagal, semua unggahan jadi draf manual
+
+Bedrock tidak bisa dipanggil. Jalankan cek Bedrock di bagian 7. Bila akses AWS memang dicabut, set `AI_EXTRACTION_ENABLED=false` supaya alurnya jelas manual, lalu restart `amiga-web`.
+
+### `pip install` atau `npm run build` berhenti dengan `Killed`
+
+RAM habis. Pastikan swap aktif (`free -h`, bagian 3), atau pakai instance minimal `t3.small`.
+
+### Bot Telegram `409 Conflict: terminated by other getUpdates request`
+
+Ada dua proses bot memakai token yang sama (biasanya bot di laptop masih jalan, atau proses `nohup` lama masih hidup). Matikan bot di laptop, jalankan `pkill -f bot.telegram_bot`, lalu `sudo systemctl restart amiga-bot`.
+
+### Bot berjalan tapi gagal memanggil API
+
+Cek `BOT_API_BASE_URL=http://127.0.0.1:3000/api` (dengan `/api` di akhir) di `backend/.env`, lalu `sudo systemctl restart amiga-bot`.
+
+### Peringatan `could not change directory to "/home/ec2-user/...": Permission denied`
+
+Tidak berbahaya. Muncul karena `sudo -u postgres` dijalankan dari folder home `ec2-user`. Jalankan dari `/tmp` (`cd /tmp`) untuk menghilangkannya.
+
+### Halaman memakai tampilan lama setelah update
+
+Tekan Ctrl+F5 / Cmd+Shift+R. Pastikan `npm run build` selesai tanpa error di `~/update-amiga.sh`.
+
+---
+
+## 17. Lembar contek
+
+| Kebutuhan | Perintah |
+| --- | --- |
+| Status semua layanan | `systemctl status amiga-web amiga-bot nginx postgresql --no-pager` |
+| Restart web (setelah ubah `.env` atau kode Python) | `sudo systemctl restart amiga-web` |
+| Restart bot | `sudo systemctl restart amiga-bot` |
+| Restart nginx | `sudo nginx -t && sudo systemctl restart nginx` |
+| Update dari GitHub | `cd ~/AMIGA-ADMIN-ROBOT-TIM11- && git pull --ff-only && bash scripts/deploy_ec2.sh` |
+| Build ulang frontend saja | `cd ~/AMIGA-ADMIN-ROBOT-TIM11-/frontend && . ~/.nvm/nvm.sh && nvm use 22 && NODE_OPTIONS=--max-old-space-size=1536 npm run build` |
+| Migrasi database | `cd ~/AMIGA-ADMIN-ROBOT-TIM11-/backend && .venv/bin/alembic upgrade head && sudo systemctl restart amiga-web` |
+| Versi migrasi saat ini | `cd ~/AMIGA-ADMIN-ROBOT-TIM11-/backend && .venv/bin/alembic current` |
+| Log web | `journalctl -u amiga-web -f` |
+| Log bot | `journalctl -u amiga-bot -f` |
+| Log nginx | `sudo tail -f /var/log/nginx/error.log` |
+| Health check | `curl -s http://127.0.0.1:3000/api/health` |
+| Password akun dummy | `grep SEED_DEFAULT_PASSWORD ~/AMIGA-ADMIN-ROBOT-TIM11-/backend/.env` |
+| Tambah akun/klien dummy yang hilang | `cd ~/AMIGA-ADMIN-ROBOT-TIM11-/backend && .venv/bin/python seed.py` |
+| Backup database | `cd /tmp && sudo -u postgres pg_dump -Fc amiga_robot_admin > ~/backups/amiga-$(date +%F).dump` |
+| Cek IP publik | `curl -s -H "X-aws-ec2-metadata-token: $(curl -s -X PUT http://169.254.169.254/latest/api/token -H 'X-aws-ec2-metadata-token-ttl-seconds: 60')" http://169.254.169.254/latest/meta-data/public-ipv4` |

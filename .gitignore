@@ -32,7 +32,6 @@ frontend/cypress/results/
 # Backup database & file lokal (berisi data, jangan di-commit)
 backups/
 
-*/deploy_ec2.sh
 # Folder dokumentasi visual siap unggah (salinan docs/user-guide/img, dibuat build_gallery.py)
 readme/Dokumentasi_Visual_AMIGA_Robot_Admin/
 

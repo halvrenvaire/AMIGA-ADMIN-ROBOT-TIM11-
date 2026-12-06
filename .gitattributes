@@ -1,0 +1,2 @@
+# Skrip shell dijalankan di server Linux: selalu akhiran baris LF, juga saat di-checkout di Windows
+*.sh text eol=lf
