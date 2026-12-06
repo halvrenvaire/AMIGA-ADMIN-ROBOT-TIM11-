@@ -11,22 +11,31 @@ type Notice = { kind: "ok" | "info" | "error" | "warn"; text: string } | null;
 interface Part { key: string; text: string; amount: string | null; source: string }
 /** Satu baris di editor: gabungan dari satu atau beberapa baris bawaan, baris keterangan, atau baris tambahan PIC.
  *  `amount`: jumlah yang diketik PIC (baris tambahan: bertanda, minus = potongan; baris bukti/PPh: jumlah baru). */
-interface Entry { id: string; parts: Part[]; text: string; note: boolean; extra: boolean; cut: boolean; tax: boolean; amount: string }
+interface Entry {
+  id: string; parts: Part[]; text: string; note: boolean; extra: boolean; cut: boolean; tax: boolean; amount: string;
+  /** Tahap 23: catatan alasan biaya tanpa lampiran (baris tambahan), tanggal dan qty baris (baca saja). */
+  reason?: string; day?: string | null; qty?: string | null;
+}
 
 let seq = 0;
 const nextId = () => `e${++seq}`;
 /** Pilihan cepat baris tambahan (U21.3); uraian dan jumlahnya tetap bisa diubah. */
-const QUICK_EXTRAS = ["Biaya Admin", "Biaya Transfer"];
+export const QUICK_EXTRAS = ["Biaya Admin Bank", "Biaya Transfer", "Biaya Admin"];
 
 const plain = (v: string | null | undefined) => (v == null || v === "" ? "" : String(Number(v)));
 
-function fromDoc(rows: VoucherTableRow[]): Entry[] {
+export function fromDoc(rows: VoucherTableRow[]): Entry[] {
   return rows.map((r) => ({
     id: nextId(), note: r.note, extra: Boolean(r.extra), cut: r.cut, tax: r.tax, text: r.text,
+    reason: r.reason ?? "", day: r.day ?? null, qty: r.qty ?? null,
     amount: r.extra ? plain(r.amount == null ? null : String((r.cut ? -1 : 1) * Number(r.amount))) : "",
     parts: (r.parts ?? []).length ? r.parts! : r.extra || r.note ? [] : r.keys.map((k) => ({ key: k, text: r.text, amount: r.amount, source: r.source })),
   }));
 }
+
+/** Tahap 23: tanggal (dd-mm-yyyy) dan qty baris, sama dengan kolom di voucher. */
+const dayText = (d?: string | null) => (d ? d.split("-").reverse().join("-") : "-");
+const qtyText = (q: string) => String(Number(q)).replace(".", ",");
 
 const baseAmount = (e: Entry) => e.parts.reduce((s, p) => s + (Number(p.amount) || 0), 0);
 /** Jumlah baris: baris tambahan bertanda; baris lain positif (potongan PPh dikurangkan saat menjumlah). */
@@ -42,9 +51,9 @@ const amountChanged = (e: Entry) => !e.extra && !e.note && e.parts.length === 1 
 
 /** Susunan yang dikirim ke backend. Jumlah baris bukti/PPh hanya dikirim bila diubah PIC; backend menuliskannya ke data
  *  bukti dan pajaknya (tab Data dan Pajak ikut berubah). */
-function layoutOf(entries: Entry[]) {
+export function layoutOf(entries: Entry[]) {
   return entries.map((e) => e.note ? { note: e.text.trim() }
-    : e.extra ? { extra: e.text.trim(), amount: e.amount.trim() }
+    : e.extra ? { extra: e.text.trim(), amount: e.amount.trim(), ...(e.reason?.trim() && { reason: e.reason.trim() }) }
     : {
       keys: e.parts.map((p) => p.key), text: e.parts.length > 1 || e.text.trim() !== e.parts[0].text ? e.text.trim() : null,
       ...(amountChanged(e) && { amount: e.amount.trim() }),
@@ -165,7 +174,7 @@ export function VoucherRowsEditor({ doc, editable, onChange, onDirty, activePos 
           {editable && (
             <span className="actions">
               <button type="button" className="btn sm" disabled={off || !canMerge} onClick={merge}
-                      title={picked.length < 2 ? "Centang dua baris atau lebih" : !canMerge ? "Potongan PPh, baris tambahan, dan baris yang jumlahnya diubah tidak bisa digabung" : undefined}>
+                      title={picked.length < 2 ? "Centang dua baris atau lebih" : !canMerge ? "Potongan pajak, baris tambahan, dan baris yang jumlahnya diubah tidak bisa digabung" : undefined}>
                 <Merge /> Gabungkan baris terpilih{picked.length ? ` (${picked.length})` : ""}
               </button>
               <button type="button" className="btn sm" disabled={off}
@@ -193,7 +202,8 @@ export function VoucherRowsEditor({ doc, editable, onChange, onDirty, activePos 
               <tr>
                 {editable && <th style={{ width: 30 }}><span className="sr-only">Pilih</span></th>}
                 {editable && <th style={{ width: 54 }}><span className="sr-only">Urutan</span></th>}
-                <th style={{ width: 34 }}>No</th><th>Uraian{editable && " (bisa diubah)"}</th>
+                <th style={{ width: 34 }}>No</th><th style={{ width: 92 }}>Tanggal</th><th>Uraian{editable && " (bisa diubah)"}</th>
+                <th className="right" style={{ width: 48 }}>Qty</th>
                 <th className="right" style={{ width: 170 }}>Jumlah{editable && " (bisa diubah)"}</th><th style={{ width: 120 }}>Sumber</th>
                 {editable && <th style={{ width: 40 }} />}
               </tr>
@@ -222,6 +232,7 @@ export function VoucherRowsEditor({ doc, editable, onChange, onDirty, activePos 
                       </td>
                     )}
                     <td>{number ?? "—"}</td>
+                    <td className="muted nowrap">{e.note ? "" : dayText(e.day)}</td>
                     <td>
                       {editable ? (
                         <input className={`input${e.note ? " note" : ""}${!e.text.trim() ? " flag" : ""}`} value={e.text} disabled={off} maxLength={300}
@@ -238,11 +249,21 @@ export function VoucherRowsEditor({ doc, editable, onChange, onDirty, activePos 
                           {editable && <> · <button type="button" className="link-btn" disabled={off} onClick={() => split(e)}><Split size={12} /> Pisahkan</button></>}
                         </small>
                       )}
+                      {e.extra && (
+                        <small className="vrow-parts vrow-reason">
+                          <span className="chip">tanpa lampiran</span>{" "}
+                          {editable ? <input className="input sm" value={e.reason ?? ""} disabled={off} maxLength={300}
+                                             aria-label={`Catatan untuk reviewer baris ${number}`} placeholder="Catatan untuk reviewer (opsional)"
+                                             onChange={(ev) => set(e.id, { reason: ev.target.value })} />
+                            : e.reason ? <span>Catatan: {e.reason}</span> : <span className="muted">tanpa catatan</span>}
+                        </small>
+                      )}
                       {editable && !e.note && !e.extra && e.parts.length === 1 && e.text.trim() !== e.parts[0].text && (
                         <small className="muted vrow-parts">Uraian diubah · <button type="button" className="link-btn" disabled={off}
                           onClick={() => set(e.id, { text: e.parts[0].text })}><Undo2 size={12} /> Kembalikan uraian bawaan</button></small>
                       )}
                     </td>
+                    <td className="right num muted">{e.note ? "" : e.qty != null ? qtyText(e.qty) : "1"}</td>
                     <td className="right num nowrap">
                       {amount == null ? <span className="muted">tanpa jumlah</span>
                         : editable && !lockedAmount ? (
@@ -284,13 +305,13 @@ export function VoucherRowsEditor({ doc, editable, onChange, onDirty, activePos 
             : Math.abs(total - paid) < 0.5
               ? <span className="ok-text">✓ Total tabel {rupiah(total)} = total dibayar</span>
               : <span className="warn-text">Total tabel {rupiah(total)} ≠ total dibayar {rupiah(paid)}; simpan pajak dulu.</span>}
-          <span className="muted">Jumlah baris bukti dan nominal PPh yang diubah di sini ikut tersimpan di tab Data dan Pajak bukti itu.</span>
+          <span className="muted">Jumlah baris bukti dan nominal pajak yang diubah di sini ikut tersimpan di tab Data dan Pajak bukti itu.</span>
         </div>
         {editable && dirty && (
           <div className="actions" style={{ justifyContent: "flex-end" }}>
             <button type="button" className="btn" disabled={busy} onClick={() => { setEntries(fromDoc(source)); setSelected(new Set()); }}><Undo2 /> Batalkan</button>
             <button type="button" className="btn primary" disabled={busy || emptyText || badAmount} onClick={save}
-                    title={emptyText ? "Isi semua uraian dan keterangan" : badAmount ? "Isi jumlah baris tambahan (bukan nol); jumlah baris bukti/PPh tidak boleh minus" : undefined}><Save /> Simpan tabel voucher</button>
+                    title={emptyText ? "Isi semua uraian dan keterangan" : badAmount ? "Isi jumlah baris tambahan (bukan nol); jumlah baris bukti/pajak tidak boleh minus" : undefined}><Save /> Simpan tabel voucher</button>
           </div>
         )}
       </section>

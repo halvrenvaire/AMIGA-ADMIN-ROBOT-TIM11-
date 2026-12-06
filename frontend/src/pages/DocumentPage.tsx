@@ -21,6 +21,7 @@ import {
   FloatingPreview, PreviewModeSwitch, ProofViewer, proofChannel, proofPath, readPref, writePref, type PreviewMode, type ProofMessage,
 } from "../components/FloatingPreview";
 import { VoucherRowsEditor } from "../components/VoucherRowsEditor";
+import { SubmitReview } from "../components/SubmitReview";
 import { VendorModal, VerifyVendorModal } from "../components/VendorForm";
 import { Alert, Loading, Modal, PdfFrame, StatusBadge, useApi } from "../components/ui";
 import { FIELD_LABEL, ISSUE_LABEL, lineSubtotal, plainNumber, rupiah, tanggal, waktu } from "../format";
@@ -714,6 +715,7 @@ function FormFrame({ tab, onTab, dots, fileTabs, previewSwitch, content, footer 
 function liveTotals(doc: DocumentDetail, pos: number, liveTotal: string | null, liveBase: number | null) {
   let gross = 0, minus = 0, plus = 0;
   const pending: number[] = [];
+  const kinds = new Set<string>();  // Tahap 23: jenis pajak yang dipakai, supaya PIC tidak lupa jenisnya
   for (const f of doc.files) {
     const current = f.position === pos;
     const total = current && liveTotal !== null ? Number(liveTotal) || 0 : Number(f.data?.total) || 0;
@@ -725,18 +727,20 @@ function liveTotals(doc: DocumentDetail, pos: number, liveTotal: string | null, 
       amount = Math.round((liveBase * (Number(t.rate) || 0)) / 100);
     }
     if (t.method === "add") plus += amount; else minus += amount;
+    if (amount > 0) (t.mode === "line" ? (t.groups ?? []).map((g) => g.name) : [t.name]).forEach((n) => n && kinds.add(n));
   }
   const extra = Number(doc.tax_summary?.extra_total) || 0;  // baris tambahan PIC di tabel voucher (Tahap 21)
-  return { gross, minus, plus, extra, paid: gross - minus + plus + extra, pending };
+  return { gross, minus, plus, extra, paid: gross - minus + plus + extra, pending, kinds: [...kinds] };
 }
 
 function TotalsBar({ doc, totals, dirty }: { doc: DocumentDetail; totals: ReturnType<typeof liveTotals>; dirty: boolean }) {
   return (
     <div className="ws-totals num" aria-live="polite">
       <span>Jumlah bukti ({doc.files.length}) <b>{rupiah(totals.gross)}</b></span>
-      {totals.minus > 0 && <span>PPh − <b>{rupiah(totals.minus)}</b></span>}
-      {totals.plus > 0 && <span>PPh + <b>{rupiah(totals.plus)}</b></span>}
-      {totals.extra !== 0 && <span>Baris tambahan {totals.extra > 0 ? "+" : "−"} <b>{rupiah(Math.abs(totals.extra))}</b></span>}
+      {totals.minus > 0 && <span>Pajak − <b>{rupiah(totals.minus)}</b></span>}
+      {totals.plus > 0 && <span>Pajak + <b>{rupiah(totals.plus)}</b></span>}
+      {totals.kinds.length > 0 && <small className="muted tax-kinds" title="Jenis pajak yang dipakai">{totals.kinds.join(", ")}</small>}
+      {totals.extra !== 0 && <span>Biaya tanpa lampiran {totals.extra > 0 ? "+" : "−"} <b>{rupiah(Math.abs(totals.extra))}</b></span>}
       <span className="ws-paid">Total dibayar <b>{totals.pending.length ? "—" : rupiah(totals.paid)}</b></span>
       {totals.pending.length > 0 ? <small className="warn-text">pajak bukti {totals.pending.join(", ")} belum dipilih</small>
         : dirty && <small className="muted">dihitung ulang, belum disimpan</small>}
@@ -757,8 +761,8 @@ function TaxPerFile({ doc }: { doc: DocumentDetail }) {
         return (
           <div key={f.position} className="tax-file-row">
             <span>Bukti {f.position}{f.data?.vendor_name ? ` · ${f.data.vendor_name}` : ""}</span>
-            <span className="muted">{!t ? "pajak belum dipilih" : t.code === "NONE" && t.mode !== "line" ? "tanpa PPh"
-              : `${t.mode === "line" ? "PPh per baris" : t.name} ${t.method === "add" ? "ditambahkan" : "dipotong"}`}</span>
+            <span className="muted">{!t ? "pajak belum dipilih" : t.code === "NONE" && t.mode !== "line" ? "tanpa pajak"
+              : `${t.mode === "line" ? "Pajak per baris" : t.name} ${t.method === "add" ? "ditambahkan" : "dipotong"}`}</span>
             <b className="num">{paid == null ? "—" : rupiah(paid)}</b>
           </div>
         );
@@ -797,6 +801,7 @@ function DraftEditor({ doc, pos, onPos, tab, onTab, onChange, onNotice, panels, 
   const [rowsDirty, setRowsDirty] = useState(false);
   const [showGaps, setShowGaps] = useState(false);
   const [adding, setAdding] = useState(false);
+  const [reviewing, setReviewing] = useState(false);
   const resetData = () => { setFields(initial.fields); setLines(initial.lines); setDescription(initial.description); };
   useEffect(resetData, [initialKey, pos]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -881,30 +886,26 @@ function DraftEditor({ doc, pos, onPos, tab, onTab, onChange, onNotice, panels, 
   // Ctrl+S menyimpan data bukti aktif
   useEffect(() => { registerSave(dataDirty && !busy ? () => { void save(); } : null); });
 
-  async function submit() {
-    setBusy(true);
-    try {
-      const next = await api.post<DocumentDetail>(`/documents/${doc.id}/submit`);
-      onChange(next, { kind: "ok", text: `Diajukan ke Finance Reviewer${next.assigned_reviewer ? ` (${next.assigned_reviewer})` : ""}.` });
-    } catch (e) {
-      onNotice({ kind: "error", text: (e as Error).message });
-    } finally {
-      setBusy(false);
-    }
-  }
+  /** Tahap 23: Ajukan membuka dialog "Periksa sebelum diajukan" (Peruntukan, biaya tanpa lampiran, ringkasan). */
+  function submit() { setReviewing(true); }
 
+  /** Tahap 23 (H3): bila masih ada bukti yang belum diatur, hanya bukti itu yang diisi saran sistem, jadi pajak yang
+   *  sudah dipilih PIC tidak tertimpa. Mengganti semua bukti hanya bila semuanya sudah diatur, dengan konfirmasi. */
   async function applyAllTaxes() {
     const set = doc.files.filter((f) => f.data?.tax).map((f) => f.position);
-    if (set.length && !(await askConfirm({
-      title: "Terapkan saran sistem ke semua bukti?", okLabel: "Terapkan saran", danger: true,
-      body: <>Pajak bukti {set.join(", ")} yang sudah diatur akan diganti saran sistem. Cara hitung PPh voucher tetap.</>,
+    const onlyEmpty = set.length < doc.files.length;
+    if (!onlyEmpty && !(await askConfirm({
+      title: "Ganti pajak semua bukti dengan saran sistem?", okLabel: "Ganti semuanya", danger: true,
+      body: <>Pajak bukti {set.join(", ")} yang sudah Anda pilih akan diganti saran sistem. Cara hitung Pajak voucher tetap.
+        Untuk mengganti satu bukti saja, pakai &quot;Terapkan saran sistem&quot; di bukti itu.</>,
     }))) return;
     setBusy(true);
     try {
-      const next = await api.post<DocumentDetail>(`/documents/${doc.id}/tax/apply-all`);
+      const next = await api.post<DocumentDetail>(`/documents/${doc.id}/tax/apply-all${onlyEmpty ? "?only_empty=true" : ""}`);
       const check = next.files.filter((f) => f.data?.tax?.base_check).map((f) => f.position);
       const none = next.files.filter((f) => !f.data?.tax).map((f) => f.position);
-      onChange(next, { kind: none.length ? "warn" : "ok", text: "Saran sistem diterapkan ke seluruh bukti."
+      onChange(next, { kind: none.length ? "warn" : "ok", text: onlyEmpty ? `Saran sistem diisikan ke bukti yang belum diatur${set.length ? `; pajak bukti ${set.join(", ")} tetap pilihan Anda` : ""}.`
+        : "Saran sistem diterapkan ke seluruh bukti."
         + (check.length ? ` DPP PPh 23 bukti ${check.join(", ")} diambil dari imbalan jasa yang dibaca AI: cocokkan dengan invoice.` : "")
         + (none.length ? ` Bukti ${none.join(", ")} belum bisa diisi saran; pilih pajaknya sendiri.` : " Periksa pajak tiap bukti sebelum diajukan.") });
     } catch (e) {
@@ -926,14 +927,14 @@ function DraftEditor({ doc, pos, onPos, tab, onTab, onChange, onNotice, panels, 
   async function changeMethod(m: TaxMethod) {
     const withTax = doc.files.filter((f) => f.data?.tax).length;
     if (withTax && !(await askConfirm({
-      title: m === "add" ? "PPh ditambahkan ke semua bukti?" : "PPh dipotong dari semua bukti?", okLabel: "Ubah cara hitung",
-      body: <>Cara hitung berlaku untuk <b>semua {doc.files.length} bukti</b>. Nilai PPh tetap; yang berubah total dibayar:
-        {m === "add" ? " jumlah bukti + PPh." : " jumlah bukti − PPh."}</>,
+      title: m === "add" ? "Pajak ditambahkan ke semua bukti?" : "Pajak dipotong dari semua bukti?", okLabel: "Ubah cara hitung",
+      body: <>Cara hitung berlaku untuk <b>semua {doc.files.length} bukti</b>. Nilai pajak tetap; yang berubah total dibayar:
+        {m === "add" ? " jumlah bukti + Pajak." : " jumlah bukti − Pajak."}</>,
     }))) return;
     setBusy(true);
     try {
       onChange(await api.put<DocumentDetail>(`/documents/${doc.id}/pph-method`, { method: m }),
-        { kind: "ok", text: `Cara hitung PPh semua bukti: ${m === "add" ? "ditambahkan ke" : "dipotong dari"} jumlah bukti.` });
+        { kind: "ok", text: `Cara hitung Pajak semua bukti: ${m === "add" ? "ditambahkan ke" : "dipotong dari"} jumlah bukti.` });
     } catch (e) { onNotice({ kind: "error", text: (e as Error).message }); } finally { setBusy(false); }
   }
 
@@ -1056,15 +1057,15 @@ function DraftEditor({ doc, pos, onPos, tab, onTab, onChange, onNotice, panels, 
   const taxTab = (
     <Anchor id="pajak">
       <div className="tax-methodbar">
-        <b>Cara hitung PPh <span className="muted">· semua bukti</span> <HelpTip guide="P3" step="metode" label="cara hitung PPh" /></b>
+        <b>Cara hitung Pajak <span className="muted">· semua bukti</span> <HelpTip guide="P3" step="metode" label="cara hitung Pajak" /></b>
         <MethodPicker value={doc.pph_method ?? "deduct"} onChange={changeMethod} disabled={busy || dirty} compact />
       </div>
       <div className="tax-allbar">
         <button type="button" className="btn sm" disabled={busy || dirty} onClick={applyAllTaxes}
                 title={dirty ? "Simpan perubahan dulu" : "Saran sistem (jenis PPh dan DPP) diterapkan ke setiap bukti"}>
-          <Wand2 size={15} /> Terapkan saran sistem ke semua bukti{noTax.length > 0 ? ` (${noTax.length} belum diatur)` : ""}
+          <Wand2 size={15} /> {noTax.length > 0 ? `Isi ${noTax.length} bukti yang belum diatur dengan saran sistem` : "Ganti semua dengan saran sistem"}
         </button>
-        <small className="muted">{noTax.length > 0 ? `Bukti ${noTax.join(", ")} belum diatur pajaknya.` : "Semua bukti sudah diatur; tombol ini menerapkan ulang saran sistem."}</small>
+        <small className="muted">{noTax.length > 0 ? `Bukti ${noTax.join(", ")} belum diatur pajaknya.` : "Semua bukti sudah diatur. Pilihan Anda tidak ditimpa kecuali Anda menekan tombol ini."}</small>
       </div>
       <div className="tax-layout">
         <TaxPanel key={`${file.position}-${JSON.stringify(file.data?.tax ?? null)}`} doc={doc} file={file} lines={totalOnly ? [] : lines}
@@ -1129,6 +1130,8 @@ function DraftEditor({ doc, pos, onPos, tab, onTab, onChange, onNotice, panels, 
       <FormFrame tab={tab} onTab={onTab} dots={dots} previewSwitch={previewSwitch} content={content} footer={footer}
                  fileTabs={<FileTabs doc={doc} pos={file.position} onPos={onPos} mark={(f) => <FileMark gaps={fileGaps(f.position)} />}
                                      summary={<>{ready} dari {doc.files.length} bukti siap diajukan</>} onAdd={busy ? undefined : openAdd} />} />
+      {reviewing && <SubmitReview doc={doc} onClose={() => setReviewing(false)}
+                                  onSubmitted={(next, n) => { setReviewing(false); onChange(next, n ?? undefined); }} />}
       {adding && (
         <AddProofModal doc={doc} file={file} onClose={() => setAdding(false)}
                        onSaved={(next, position, notice) => {
@@ -1217,12 +1220,12 @@ function FileReadOnly({ doc, file, onChange }: { doc: DocumentDetail; file: DocF
       )}
       {t && (
         <p className="tax-hint">
-          {t.code === "NONE" && t.mode !== "line" ? <>Pajak: <b>tanpa PPh</b></> : <>
-            Cara hitung PPh: <b>{t.method === "add" ? "ditambahkan ke jumlah bukti" : "dipotong dari jumlah bukti"}</b>
+          {t.code === "NONE" && t.mode !== "line" ? <>Pajak: <b>tanpa pajak</b></> : <>
+            Cara hitung Pajak: <b>{t.method === "add" ? "ditambahkan ke jumlah bukti" : "dipotong dari jumlah bukti"}</b>
             {amount > 0 && <> · <span className="num">{rupiah(total)} {t.method === "add" ? "+" : "−"} {rupiah(amount)} = <b>{rupiah(t.method === "add" ? total + amount : total - amount)}</b></span></>}
           </>}
           {t.base_check && <> <span className="chip warn">DPP dari imbalan jasa yang dibaca AI, cocokkan dengan invoice</span></>}
-          {(t.from_table || t.groups?.some((g) => g.manual)) && <> <span className="chip warn">nominal PPh diubah PIC</span></>}
+          {(t.from_table || t.groups?.some((g) => g.manual)) && <> <span className="chip warn">nominal pajak diubah PIC</span></>}
         </p>
       )}
       <PaymentChecks doc={doc} onChange={onChange} />
@@ -1933,7 +1936,7 @@ function OptionsPanel({ doc, onChange, onNotice }: {
     if (next === mode) return;
     const ask = next === "ITEMIZED"
       ? "AI akan membaca rincian barang/jasa dari setiap bukti. Data utama, uraian, dan pajak tetap. Lanjutkan?"
-      : "Rincian barang/jasa disembunyikan dan voucher berisi 1 baris per invoice. Total tetap; PPh per baris perlu dipilih ulang. Lanjutkan?";
+      : "Rincian barang/jasa disembunyikan dan voucher berisi 1 baris per invoice. Total tetap; pajak per baris perlu dipilih ulang. Lanjutkan?";
     if (!(await askConfirm({ title: next === "ITEMIZED" ? "Ganti ke mode rincian?" : "Ganti ke mode total saja?", body: ask, okLabel: "Ganti mode" }))) return;
     void put({ extraction_mode: next }, next === "ITEMIZED" ? "AI sedang membaca rincian barang/jasa." : "Mode diganti ke total saja.");
   }
@@ -1954,7 +1957,7 @@ function OptionsPanel({ doc, onChange, onNotice }: {
         <input type="checkbox" checked={doc.auto_tax !== false} disabled={busy}
                onChange={(e) => put({ auto_tax: e.target.checked },
                                     e.target.checked ? "Pajak otomatis diaktifkan dan diterapkan ke semua bukti." : "Pajak otomatis dinonaktifkan. Anda dapat mengatur pajak secara manual.")} />
-        <span>Atur pajak secara otomatis <span className="muted">· otomatis menerapkan saran PPh sistem ke setiap bukti</span></span>
+        <span>Atur pajak secara otomatis <span className="muted">· otomatis menerapkan saran pajak sistem ke setiap bukti</span></span>
       </label>
       <label className="toggle">
         <input type="checkbox" checked={Boolean(doc.include_account)} disabled={busy}

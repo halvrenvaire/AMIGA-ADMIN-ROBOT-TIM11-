@@ -42,7 +42,7 @@ export function VoucherTable() {
   }, [rows.data, groupBy]);
 
   function exportCsv() {
-    const header = ["No Voucher", "Tanggal Voucher", "Request ID", "Perusahaan", "Vendor", "No Invoice", "Tgl Invoice", "Total Tagihan", "Potongan Pajak", "PPh Ditambahkan", "Baris Tambahan", "Dibayarkan", "Status", "Disetujui oleh"];
+    const header = ["No Voucher", "Tanggal Voucher", "Request ID", "Perusahaan", "Vendor", "No Invoice", "Tgl Invoice", "Total Tagihan", "Potongan Pajak", "Pajak Ditambahkan", "Baris Tambahan", "Dibayarkan", "Status", "Disetujui oleh"];
     const esc = (v: string | number | null) => `"${String(v ?? "").replace(/"/g, '""')}"`;
     const lines = (rows.data ?? []).map((r) => [r.voucher_no, waktu(r.generated_at), r.request_id, r.client.name, r.vendor_name,
       r.invoice_no, r.invoice_date, r.gross ?? r.total, r.tax_total ?? 0, r.added_total ?? 0, r.extra_total ?? 0, r.total, STATUS_LABEL[r.status], r.approved_by].map(esc).join(","));

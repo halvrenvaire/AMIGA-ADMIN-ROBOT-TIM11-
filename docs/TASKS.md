@@ -10,7 +10,7 @@ Dokumen acuan lain: [BRD v3.0](../readme/BRD_AMIGA_Robot_Admin_v3.0.pdf) · [PRD
 - Saat tugas selesai: centang, isi kolom commit, perbarui ringkasan progres, lalu commit dan push.
 - Nomor `#1`–`#12` merujuk ke nomor masukan owner di dokumen ringkasan.
 
-_Terakhir diperbarui: 6 Nov 2026_
+_Terakhir diperbarui: 6 Des 2026_
 
 ---
 
@@ -40,6 +40,7 @@ _Terakhir diperbarui: 6 Nov 2026_
 | 20 | Feedback 6 Nov: layar pengisian ala Accurate (layar penuh, pop up bukti, penanda kelengkapan), PPN dihapus, PPh dikurangi/ditambahkan per bukti, tabel dan lampiran voucher bisa diatur | Besar | 11/12 | 🔄 sisa reset data di database lokal (T20.11); `08ed446` |
 | 21 | Review Tahap 20 (6 Nov): tabel voucher bebas diubah (uraian PPh, baris tambahan, nominal PPh), sorot baris bukti aktif, unggah bukti tambahan di draf, dialog di dalam aplikasi, perbaikan Terapkan saran sistem, cara hitung PPh per voucher, tata letak lampiran global 1–10, lampiran ganda cukup sekali | Besar | 12/12 | ✅ |
 | 22 | Panduan dalam aplikasi per peran (PIC, Finance Reviewer, Service Lead): Pusat Panduan, alur lintas halaman yang membuka tab, penanda Klik/Isi/Periksa, bisa diputar ulang | Sedang | 7/7 | ✅ |
+| 23 | Feedback klien 6 Des: ganti pajak di draf banyak bukti, nomor & nama pengaju di voucher, biaya tanpa lampiran sebelum Ajukan, "PPh" jadi "Pajak", Peruntukan, kolom Tanggal & Qty | Sedang | 8/8 | ✅ belum di-commit; U23.1 (format nomor voucher) masih dibahas |
 
 ---
 
@@ -126,7 +127,7 @@ _Terakhir diperbarui: 6 Nov 2026_
 | T8.3 | Perbarui PRD (v3.1): FR baru Tahap 1–6, 9, dan 10 (isi manual saat AI bermasalah, VENDOR_MISMATCH jadi peringatan, cek rekening per invoice); FR-5.2 (teks batas otorisasi) dicabut owner; batas 5 halaman per file dihapus (T12.1); rekening tidak wajib (T13.1) | [ ] | |
 | T8.4 | Perbarui SOP (`docs/sop.md`) untuk alur draf dan pajak (termasuk PPN dan PPh per baris, Tahap 9), isi manual saat AI bermasalah, dan konfirmasi beberapa vendor (Tahap 10), lalu jalankan `POST /reindex` | [ ] | Asisten AI menjawab dari SOP |
 | T8.5 | Deploy ulang ke EC2 (`git pull` lalu skrip deploy) | [ ] | Skrip deploy disimpan lokal (diabaikan git) |
-| T8.8 | Perbarui BRD/PRD/SOP/User Guide untuk Tahap 20: PPN dihapus, PPh dipotong/ditambahkan per bukti, tabel voucher dan lampiran diatur PIC, layar pengisian bertab (layar penuh, pop up bukti, penanda kelengkapan); jalankan `POST /reindex` setelah SOP diubah; Tahap 21 (PPh per voucher, tabel voucher bebas diubah, lampiran global) dan Tahap 22 (panduan dalam aplikasi per peran, Pusat Panduan) | [ ] | Dari T20.12 |
+| T8.8 | Perbarui BRD/PRD/SOP/User Guide untuk Tahap 20: PPN dihapus, PPh dipotong/ditambahkan per bukti, tabel voucher dan lampiran diatur PIC, layar pengisian bertab (layar penuh, pop up bukti, penanda kelengkapan); jalankan `POST /reindex` setelah SOP diubah; Tahap 21 (PPh per voucher, tabel voucher bebas diubah, lampiran global) dan Tahap 22 (panduan dalam aplikasi per peran, Pusat Panduan); Tahap 23 (istilah "Pajak" untuk label umum, langkah Periksa sebelum diajukan, biaya tanpa lampiran, Peruntukan, kop voucher Nomor/Nama/Nominal, kolom Tanggal dan Qty) | [ ] | Dari T20.12 dan T23.6 |
 
 ## Tahap 20 — Feedback 6 Nov 2026: layar pengisian ala Accurate, PPN dihapus, PPh ditambahkan, tabel & lampiran voucher bisa diatur
 
@@ -540,6 +541,140 @@ System Admin tidak mendapat panduan baru (lihat Q22.4).
 - **Atribut `data-tour`** ditambahkan tanpa mengubah perilaku: Unggah (cara hitung PPh), Detail dokumen (Simpan, Ajukan, Simulasi, Kembalikan, Setujui), Antrean (Alihkan), Akun (profil Diajukan oleh, Telegram).
 - **Test**: Playwright memutar setiap panduan sampai selesai sebagai PIC, Intake Support, Finance Reviewer, Intake + Reviewer, dan Service Lead: **tidak ada sasaran hilang** (langkah yang memang situasional seperti Kendala, Rincian, dan Cek rekening ditandai `optional`), tidak ada galat konsol dan dialog browser. Dicek juga: tanpa draf (kartu penjelasan), keadaan kosong, tombol ⓘ, klik bagian yang disorot, reload di tengah panduan, mode gelap, HP 390px tanpa gulir samping. `tsc` dan `vite build` lulus; backend tidak berubah. Cypress belum dijalankan.
 
+## Tahap 23 — Feedback klien 6 Des 2026: ganti pajak di draf banyak bukti, nomor & nama pengaju di voucher, biaya tanpa lampiran sebelum diajukan, "PPh" jadi "Pajak"
+
+Status: **selesai dieksekusi 6 Des 2026 (belum di-commit).** Jawaban open questions di 23.F, keputusan usulan di 23.G (U23.1 format nomor voucher masih dibahas, belum dikerjakan), catatan eksekusi di 23.I. Wireframe: https://claude.ai/artifact/K8iFnwYw6M7HjfrWNMnuJG (3 papan). Referensi: tangkapan layar klien (draf 14 bukti, "PPh + Rp 2.117.797") dan contoh voucher klien `048-11-2026` (Voucher Pengajuan Gaji, Reimburse, Freelance dan Operasional Desember, 12 halaman).
+
+### 23.A Pemahaman permintaan (Langkah 1)
+
+1. **Ganti pajak di draf banyak bukti tidak berubah (perbaikan).** Di draf 14 bukti, klien mengganti pajak sebuah bukti lalu menerapkannya, tetapi pajaknya tidak berubah. Tampilan "Pajak ditambahkan" sudah benar dan tidak diubah.
+2. **Nomor dan nama pengaju di voucher.** Voucher mencetak Nomor (voucher) dan Nama orang yang mengajukan di bagian atas, seperti kop contoh klien.
+3. **Langkah tambahan sebelum Ajukan untuk item tanpa lampiran.** Sebelum mengajukan, PIC bisa menambah biaya yang tidak punya bukti (mis. Biaya Admin Bank Rp 25.000) tanpa mengunggah file, dan biaya ini tidak menghalangi pengajuan. Bagian lain alur Ajukan sudah oke.
+4. **"PPh" diganti "Pajak" di teks layar.** "Cara hitung Pajak", "Pajak dipotong", "Pajak ditambahkan", "Dibayar = jumlah bukti − Pajak". Nama jenis pajak (PPh 21, PPh 23, PPh 4(2)) tetap karena itu nama resmi jenisnya.
+5. **Contoh voucher klien sebagai acuan.** Dipakai untuk kop voucher di poin 2. Perbedaan lain dicatat sebagai usulan (23.G) dan tidak dikerjakan tanpa persetujuan.
+
+### 23.B Penyebab (perbaikan) dan library (Langkah 2)
+
+**Poin 1: tiga dugaan, dibuktikan dulu dengan test.** Belum bisa direproduksi tanpa langkah persis klien (Q23.1). Hanya dugaan yang terbukti yang diperbaiki.
+
+| Dugaan | Bukti di kode | Gejala |
+| --- | --- | --- |
+| H1. Nominal pajak manual terkunci | Nominal PPh yang pernah diubah di tab Tabel voucher (`_apply_row_amounts`, `routers/documents.py`) atau saat "Hitung PPh otomatis" dimatikan disimpan `calc=false`. `TaxPanel.tsx` memakai `cutAmount` lama untuk `calc=false`, dan `tax_service.build(calc=False)` memakai `manual_amount` apa adanya, jadi mengganti Jenis PPh/NPWP tidak menghitung ulang. | Jenis berganti, nominal dan total dibayar tetap |
+| H2. Uraian pajak di tabel voucher terkunci | Uraian baris `f{n}:pph` yang pernah diedit tersimpan di `documents.voucher_rows` dan selalu dipakai `apply_layout()` (`voucher_service.py`), walau jenis/tarif/DPP berganti. | Nominal berubah, uraian di pratinjau voucher masih "PPh 23 (… x 2%)" |
+| H3. Tombol semua bukti menimpa pilihan PIC | `applyAllTaxes` (`DocumentPage.tsx`) memasang ulang saran sistem ke semua bukti, termasuk yang baru diubah PIC. Namanya mirip "Terapkan pajak". | Bukti yang diganti kembali ke saran (PPh 23 2%) |
+
+**Library: tidak ada library baru.**
+
+| Kebutuhan | Dipakai (sudah ada) |
+| --- | --- |
+| Dialog sebelum Ajukan | `Modal` (`components/ui.tsx`), pola `components/ConfirmDialog.tsx` |
+| Biaya tanpa lampiran | Baris tambahan Tahap 21 `{"extra", "amount"}` lewat `PUT /documents/{id}/voucher-rows`; `fromDoc()`, `layoutOf()`, `QUICK_EXTRAS` dari `components/VoucherRowsEditor.tsx` (cukup di-`export`) |
+| Label "Pajak" | `METHODS` di `components/TaxPanel.tsx` (satu sumber label cara hitung) |
+| Kop voucher | `fpdf2` di `render_voucher()` |
+| Test | `pytest` (backend), Cypress (`frontend/cypress/e2e`) |
+| Ikon | `lucide-react` |
+
+### 23.C Langkah perubahan (Langkah 3)
+
+Urutan: 1 (bug, test dulu) → 4 (teks) → 2 (kop voucher) → 3 (dialog sebelum Ajukan). Tanpa migrasi database.
+
+**1. Ganti pajak di draf banyak bukti**
+- Tulis test reproduksi dulu (draf 3 bukti, cara hitung ditambahkan, PPh 23) untuk H1, H2, H3; pastikan gagal di kode sekarang.
+- Bila H1 terbukti: `TaxPanel.tsx`, saat Jenis atau NPWP diganti dan `calc` mati, `calc` dinyalakan lagi (tarif × DPP) dengan catatan "Nominal manual dihapus karena jenis pajak berubah". `set_file_tax` membuang penanda `from_table` bila `code` berubah.
+- Bila H2 terbukti: helper baru `voucher_service.drop_tax_texts(layout: list | None, pos: int) -> list | None` menghapus uraian buatan PIC untuk kunci `f{pos}:pph` dan `f{pos}:pph:*`. Dipanggil `set_file_tax`, `apply_file_tax_suggestion`, `apply_all_taxes` bila jenis, tarif, atau DPP berubah; dicatat di riwayat "Uraian pajak bukti n kembali ke bawaan".
+- Bila H3 terbukti: tombol jadi "Isi ulang dengan saran sistem" dengan pilihan "Hanya bukti yang belum diatur" (bawaan) atau "Semua bukti"; backend `POST /documents/{id}/tax/apply-all?only_empty=true` melewati bukti yang sudah punya pajak.
+
+**4. "PPh" jadi "Pajak" (teks saja, logika tidak berubah)**
+- Ganti kata PPh yang umum di: `TaxPanel.tsx` (`METHODS`, "Jenis PPh" → "Jenis pajak", "Hitung PPh otomatis" → "Hitung pajak otomatis", ringkasan "± Pajak"), `DocumentPage.tsx` (judul "Cara hitung Pajak", bar total "Pajak +/−", `TaxPerFile`, dialog cara hitung), `Upload.tsx`, `VoucherRowsEditor.tsx`, `guides.ts` dan `Tour.tsx` (teks panduan).
+- Tetap: nama jenis dari tabel tarif (PPh 21, PPh 23, …), kode (`PPH23`), nama field API, teks di PDF voucher ("Potongan PPh 23 (…)"), riwayat lama. Bot Telegram dan pesan galat backend menunggu Q23.3.
+
+**2. Nomor dan nama pengaju di voucher**
+- `render_voucher()`: judul jadi pita "VOUCHER PENGELUARAN", di bawahnya kop dua kolom: Nomor, Nama, Tanggal, Nominal (total dibayarkan). Peruntukan menunggu Q23.4.
+- Helper baru `voucher_service.submitter_name(doc) -> str | None`: nama `signers` PENGAJU pertama (profil Diajukan oleh), cadangan nama akun `on_behalf_of` lalu pengunggah.
+- Simulasi: Nomor dan Tanggal "(terbit setelah disetujui)".
+- Pratinjau di layar memakai PDF yang sama (`/voucher-preview`), jadi frontend tidak berubah. Test lama `test_voucher_pdf.py` yang mencari "VOUCHER PENGELUARAN VCH/…" disesuaikan (disengaja).
+
+**3. Biaya tanpa lampiran sebelum Ajukan**
+- Komponen baru `components/SubmitReview.tsx` (`Modal`), dibuka tombol "Ajukan untuk direview" (hanya bila tombol itu aktif; aturan blokir `submitBlock` tidak berubah). Isi: (a) daftar biaya tanpa lampiran yang sudah ada, form uraian + jumlah, pilihan cepat (`QUICK_EXTRAS` + "Biaya Admin Bank"), hapus per baris; (b) ringkasan jumlah bukti, Pajak, biaya tanpa lampiran, Total dibayar, Diajukan oleh; (c) "Kembali" dan "Ajukan sekarang".
+- Simpan: `PUT /documents/{id}/voucher-rows` dengan `layoutOf(fromDoc(doc.voucher_rows))` ditambah entri `{extra, amount}`. Backend tidak berubah. Baris tambahan tidak butuh lampiran dan tidak dihitung di "hal belum lengkap".
+- `VoucherRowsEditor.tsx`: hanya menambah `export` untuk `fromDoc`, `layoutOf`, `QUICK_EXTRAS`.
+
+### 23.D Daftar tugas (Langkah 4)
+
+| ID | Tugas | Status | Commit |
+| --- | --- | --- | --- |
+| T23.1 | Test reproduksi ganti pajak di draf banyak bukti (H1–H3), lalu perbaiki yang terbukti | [x] | belum di-commit |
+| T23.2 | Teks "PPh" umum jadi "Pajak" di web dan bot Telegram (nama jenis tetap), petunjuk jenis pajak | [x] | belum di-commit |
+| T23.3 | Kop voucher: Nomor, Nama pengaju, Peruntukan, Tanggal, Nominal (voucher resmi dan simulasi) | [x] | belum di-commit |
+| T23.4 | Dialog "Periksa sebelum diajukan" dengan biaya tanpa lampiran dan catatan alasan | [x] | belum di-commit |
+| T23.5 | Test otomatis tiap fungsi (23.E), `tsc` dan `vite build` | [x] | belum di-commit |
+| T23.6 | Catat di Tahap 8: buku panduan dan SOP perlu memuat istilah Pajak dan langkah sebelum Ajukan | [x] | belum di-commit (T8.8) |
+| T23.7 | Usulan disetujui: Peruntukan di form Unggah (U23.2), kolom Tanggal dan Qty (U23.3), penanda "tanpa lampiran" untuk Reviewer (U23.4), biaya tanpa lampiran di form Unggah (U23.5) | [x] | belum di-commit |
+| T23.8 | Perbarui panduan dalam aplikasi (P1, P4, P5, R2) dan tutorial halaman | [x] | belum di-commit |
+
+### 23.E Test singkat (Langkah 6, dijalankan saat eksekusi)
+
+Backend `backend/tests/test_tahap23.py`:
+- `test_change_code_after_manual_amount_recalculates` (H1): nominal pajak bukti 2 diubah dari tabel ke 50.000, lalu jenis diganti ke PPH21 → `amount == round(DPP × tarif)` dan `tax_summary.net` berubah.
+- `test_tax_text_override_dropped_when_tax_changes` (H2): uraian `f2:pph` diubah, jenis diganti → baris voucher memakai uraian bawaan baru yang menyebut "PPh 21".
+- `test_apply_all_only_empty_keeps_pic_choice` (H3): bukti 2 diatur PIC, `apply-all?only_empty=true` → pajak bukti 2 tetap.
+- `test_voucher_header_has_number_and_submitter_name`: PDF resmi memuat "Nomor", nomor voucher, "Nama", nama pengaju, "Nominal" = total dibayarkan.
+- `test_simulation_header_number_pending`: simulasi memuat "(terbit setelah disetujui)".
+- `test_submitter_name_fallback_to_uploader`: tanpa penanda tangan PENGAJU, Nama = nama akun pengunggah.
+- `test_extra_row_without_attachment_allows_submit`: baris "Biaya Admin Bank" 25.000 → submit 200, `tax_summary.net` naik 25.000, jumlah lampiran tetap.
+
+Frontend `frontend/cypress/e2e/tahap23.cy.ts`:
+- Tab Pajak memuat "Cara hitung Pajak", "Pajak dipotong", "Dibayar = jumlah bukti − Pajak"; tidak memuat "Cara hitung PPh"; pilihan jenis tetap "PPh 23".
+- H1 di layar: matikan hitung otomatis, isi nominal, ganti jenis → nominal dihitung ulang.
+- Ajukan → dialog muncul → tambah "Biaya Admin Bank" 25.000 → Total dibayar di dialog naik 25.000 → Ajukan sekarang → status menunggu review.
+- Kembali di dialog → tidak diajukan, biaya yang sudah disimpan tetap ada.
+
+### 23.F Open questions
+
+| ID | Pertanyaan | Jawaban (6 Des 2026) |
+| --- | --- | --- |
+| Q23.1 | Langkah persis poin 1 (bukti, pajak, tombol, tempat terlihat tidak berubah) | Uji ketiga dugaan. Ketiganya terbukti dan diperbaiki |
+| Q23.2 | "Nomor" di poin 2 maksudnya nomor voucher atau nomor HP/NIK? | Nomor voucher |
+| Q23.3 | "PPh" jadi "Pajak" juga di bot Telegram? PDF voucher tetap? | Ya, label umum (tombol dll.) jadi "Pajak" di web dan bot; tambah petunjuk jenis pajak (PPh 21, PPh 23, PPh 4(2)) supaya pengguna ingat jenisnya. PDF voucher tetap |
+| Q23.4 | Baris "Peruntukan" perlu? Diisi di mana? | Ya, diisi di form Unggah (bisa diubah di draf dan di dialog sebelum Ajukan) |
+| Q23.5 | Biaya tanpa lampiran perlu catatan alasan untuk reviewer? | Ya, ada kolom catatan (tidak dicetak di PDF) |
+
+### 23.G Usulan (butuh persetujuan, tidak ikut dikerjakan)
+
+| ID | Usulan | Alasan | Keputusan |
+| --- | --- | --- | --- |
+| U23.1 | Format nomor voucher per klien `NNN-MM-YYYY` (contoh 048-11-2026), menggantikan `VCH/2026/11/0001` | Sama dengan buku voucher klien | **Dibahas dulu**: dirancang penomoran otomatis yang robust, belum dikerjakan |
+| U23.2 | Baris Peruntukan di kop voucher | Ada di contoh klien | Disetujui (T23.7) |
+| U23.3 | Kolom Tanggal dan Qty di tabel voucher | Ada di contoh klien | Disetujui (T23.7) |
+| U23.4 | Penanda "tanpa lampiran" pada baris tambahan di layar Reviewer | Reviewer tahu baris mana yang memang tidak ada buktinya | Disetujui (T23.7) |
+| U23.5 | Biaya tanpa lampiran juga di form Unggah | Biaya rutin bisa dicatat sejak awal | Disetujui (T23.7) |
+
+### 23.H Contoh voucher klien dibanding voucher AMIGA sekarang
+
+| Bagian | Contoh klien `048-11-2026` | AMIGA sekarang | Tahap 23 |
+| --- | --- | --- | --- |
+| Judul | Pita abu-abu "VOUCHER PENGELUARAN" | "VOUCHER PENGELUARAN VCH/…" satu baris | Pita judul |
+| Kop | Nomor, Nama, Peruntukan, Tanggal/Periode, Nominal | Tgl. Voucher saja | Nomor, Nama, Peruntukan (bila diisi), Tanggal, Nominal |
+| Tabel | No, Tanggal, Keterangan, Jumlah (qty), Harga | No, Uraian, Jumlah | No, Tanggal, Uraian, Qty, Jumlah |
+| Biaya tanpa bukti | "Biaya Admin Bank 25.000" sebagai baris biasa | Bisa lewat baris tambahan di tab Tabel voucher, kurang terlihat | Form Unggah dan dialog sebelum Ajukan, baris biasa di PDF |
+| Tanda tangan | Diajukan Oleh (nama, jabatan), Disetujui Oleh | Sama (Tahap 14–15) | Tetap |
+
+
+### 23.I Catatan eksekusi
+
+- **Poin 1, tiga dugaan terbukti** (test gagal di kode lama, lulus setelah perbaikan):
+  - H1: `set_file_tax` (`routers/documents.py`) memakai `_stale_manual_amount()`. Bila jenis pajak atau NPWP berubah dan nominal manual lama dikirim ulang apa adanya, pajak dihitung ulang (`calc=true`, DPP dari tabel dibuang). Nominal manual baru yang sengaja diisi tetap dipakai. `TaxPanel.tsx` menyalakan lagi hitung otomatis dengan catatan "Jenis pajak atau NPWP berubah: nominal manual dihapus, pajak dihitung ulang otomatis."
+  - H2: helper `voucher_service.drop_tax_texts(layout, pos)` menghapus uraian pajak buatan PIC (`f{n}:pph`, `f{n}:pph:*`) bila jenis, tarif, DPP, atau NPWP berubah. Dipanggil dari `set_file_tax`, `apply_file_tax_suggestion`, dan `apply_all_taxes`; dicatat di riwayat "Uraian pajak bukti n (tabel voucher)".
+  - H3: `POST /documents/{id}/tax/apply-all?only_empty=true` hanya mengisi bukti yang belum punya pajak. Tombol jadi "Isi N bukti yang belum diatur dengan saran sistem"; bila semua sudah diatur, "Ganti semua dengan saran sistem" meminta konfirmasi dulu.
+- **"PPh" jadi "Pajak"**: label umum di web (`TaxPanel`, `DocumentPage`, `Upload`, `VoucherRowsEditor`, `VoucherTable` termasuk header CSV, `HistoryPage`, `Reference`, `VendorForm`, `Tour`, `guides.ts`) dan bot Telegram. Nama jenis (PPh 21, PPh 23, PPh 4(2)), kode, field API, dan PDF voucher tetap. Petunjuk jenis pajak di tab Pajak; bar total menampilkan jenis pajak yang dipakai di bawah nominal "Pajak".
+- **Kop voucher** (`render_voucher`): pita "VOUCHER PENGELUARAN" lalu kotak Nomor, Nama, Peruntukan (hanya bila diisi), Tanggal, Nominal. Simulasi: Nomor "(terbit setelah disetujui)". Nama dari `submitter_name()`: penanda tangan PENGAJU pertama, cadangan akun atas nama lalu pengunggah. Kop yang lebih tinggi bisa memindahkan tanda tangan ke halaman berikutnya pada voucher dengan banyak baris.
+- **Tabel voucher**: kolom No, Tanggal (tanggal invoice, cadangan tanggal pengajuan), Uraian, Qty (qty baris atau 1), Jumlah, di PDF dan tab Tabel voucher. Test regex lama di `test_voucher_pdf.py`, `test_tax.py`, `test_tax_per_line.py`, `test_tahap20.py`, `test_telegram_upload.py` disesuaikan untuk kolom dan label baru (disengaja).
+- **Peruntukan**: kolom baru `documents.purpose` (maks. 300), migrasi `a3d6f8b1c427_peruntukan_voucher.py` (setelah `e7b2c5d8f031`). Diisi di form Unggah, bisa diubah lewat `PUT /documents/{id}/options` (riwayat "Peruntukan").
+- **Biaya tanpa lampiran**: komponen baru `ExtraCosts.tsx` (uraian, jumlah, catatan alasan, pilihan cepat Biaya Admin Bank/Transfer/Admin) dipakai di form Unggah (bagian 6, field `extra_rows`, divalidasi `validate_layout`, galat 422 bila formatnya salah) dan di dialog baru `SubmitReview.tsx` ("Periksa sebelum diajukan": Peruntukan, biaya tanpa lampiran, ringkasan, Kembali / Ajukan sekarang). Catatan alasan disimpan di baris tambahan (`reason`), tampil di layar Reviewer bersama penanda "tanpa lampiran", tidak dicetak di PDF.
+- **Test**: `backend/tests/test_tahap23.py` 12 test lulus. Seluruh backend 501 lulus; 18 gagal sama seperti sebelum perubahan karena butuh AWS Bedrock asli (`test_extraction_integration`, `test_bedrock_client`, `test_ask_end_to_end_with_real_bedrock`). `tsc --noEmit` dan `vite build` lulus.
+- **Test layar**: `frontend/cypress/e2e/tahap23.cy.ts` (T23-01..04) ditulis, tetapi Cypress belum bisa dijalankan di lingkungan eksekusi (unduhan binary diblokir). Skenario yang sama dicek dengan Playwright + Chrome: label Pajak, H1 di layar (PPh 23 → PPh 21 dihitung ulang), dialog sebelum Ajukan (Kembali tidak mengajukan; Biaya Admin Bank 25.000 + catatan menaikkan total lalu status Siap Direview), penanda tanpa lampiran dan kolom Tanggal/Qty, biaya tanpa lampiran dari form Unggah; tanpa galat halaman dan dialog browser.
+- **Belum dikerjakan**: U23.1 format nomor voucher (usulan desain terpisah untuk dibahas). `cypress/e2e/uat.cy.ts` dan `system.cy.ts` masih mencari tombol lama "Ajukan untuk Direview" sejak sebelum Tahap 23; tidak diubah.
+
 ---
 
 ## Riwayat pembaruan
@@ -586,3 +721,5 @@ System Admin tidak mendapat panduan baru (lihat Q22.4).
 | 6 Nov 2026 | Tahap 22 ditambahkan (rencana, belum dieksekusi): panduan dalam aplikasi per peran, Pusat Panduan, open questions Q22.1–Q22.5, usulan U22.1–U22.5 |
 | 6 Nov 2026 | Tahap 22 dieksekusi (T22.1–T22.7 selesai, belum di-commit): panduan per peran yang bisa diputar ulang, Pusat Panduan, kartu sambutan, Langkah pertama, Perlu tindakan Anda, keadaan kosong, arti status, tombol ⓘ |
 | 6 Nov 2026 | Hash `845ebb5` diisi untuk Tahap 22 |
+| 6 Des 2026 | Tahap 23 ditambahkan (rencana, belum dieksekusi): feedback klien 5 poin, dugaan penyebab H1–H3, langkah, test, open questions Q23.1–Q23.5, usulan U23.1–U23.5, wireframe 3 papan |
+| 6 Des 2026 | Tahap 23 dieksekusi (T23.1–T23.8 selesai, belum di-commit): H1–H3 terbukti dan diperbaiki, label Pajak di web dan bot, kop voucher Nomor/Nama/Peruntukan/Nominal, kolom Tanggal dan Qty, dialog Periksa sebelum diajukan, biaya tanpa lampiran di Unggah dan dialog dengan catatan untuk Reviewer, panduan diperbarui; U23.1 masih dibahas |

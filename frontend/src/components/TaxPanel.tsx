@@ -24,8 +24,8 @@ interface Row { pph: string }
 
 /** Cara hitung PPh (Tahap 20): dipotong dari jumlah bukti, atau ditambahkan (PPh ditanggung perusahaan). */
 export const METHODS: { value: TaxMethod; label: string; formula: string; hint: string }[] = [
-  { value: "deduct", label: "PPh dipotong", formula: "Dibayar = jumlah bukti − PPh", hint: "Umum untuk invoice vendor: perusahaan memotong dan menyetor PPh." },
-  { value: "add", label: "PPh ditambahkan", formula: "Dibayar = jumlah bukti + PPh", hint: "PPh ditanggung perusahaan (gross-up), vendor menerima utuh." },
+  { value: "deduct", label: "Pajak dipotong", formula: "Dibayar = jumlah bukti − Pajak", hint: "Umum untuk invoice vendor: perusahaan memotong dan menyetor pajaknya (mis. PPh 23)." },
+  { value: "add", label: "Pajak ditambahkan", formula: "Dibayar = jumlah bukti + Pajak", hint: "Pajak ditanggung perusahaan (gross-up), vendor menerima utuh (mis. PPh 21)." },
 ];
 
 /** Pilihan cara hitung PPh untuk seluruh voucher (Tahap 21): dipakai di form pengajuan dan di tab Pajak draf. */
@@ -33,7 +33,7 @@ export function MethodPicker({ value, onChange, disabled, compact }: {
   value: TaxMethod; onChange: (m: TaxMethod) => void; disabled?: boolean; compact?: boolean;
 }) {
   return (
-    <div className={`method-cards${compact ? " compact" : ""}`} role="radiogroup" aria-label="Cara hitung PPh (semua bukti)">
+    <div className={`method-cards${compact ? " compact" : ""}`} role="radiogroup" aria-label="Cara hitung Pajak (semua bukti)">
       {METHODS.map((m) => (
         <button key={m.value} type="button" role="radio" aria-checked={value === m.value} disabled={disabled}
           className={`method-card${value === m.value ? " active" : ""}`} onClick={() => value !== m.value && onChange(m.value)}>
@@ -89,6 +89,7 @@ export function TaxPanel({ doc, file, lines, total, disabled, onDirty, onChange,
   const [busy, setBusy] = useState(false);
   const [aiBusy, setAiBusy] = useState(false);
   const [aiError, setAiError] = useState<string | null>(null);
+  const [recalcNote, setRecalcNote] = useState(false);
 
   // Rincian di editor berubah jumlahnya (baris ditambah/dihapus): sesuaikan pengaturan baris
   useEffect(() => {
@@ -158,6 +159,15 @@ export function TaxPanel({ doc, file, lines, total, disabled, onDirty, onChange,
     }
   }
 
+  /** Tahap 23 (H1): nominal manual hanya berlaku untuk jenis dan NPWP yang sama. Bila salah satunya diganti, hitung
+   *  otomatis dinyalakan lagi supaya pajaknya benar-benar berubah (dulu nominal lama terbawa). */
+  function changeKind(nextCode: string, nextNpwp: boolean) {
+    setCode(nextCode); setNpwp(nextNpwp);
+    if (!calc && mode === "invoice" && (nextCode !== code || nextNpwp !== npwp)) {
+      setCalc(true); setCutAmount(""); setManual(false); setBase(""); setRecalcNote(true);
+    }
+  }
+
   const toggle = (i: number) => setSelected((s) => { const n = new Set(s); if (n.has(i)) n.delete(i); else n.add(i); return n; });
   const allSelected = idx.length > 0 && idx.every((i) => selected.has(i));
 
@@ -176,7 +186,7 @@ export function TaxPanel({ doc, file, lines, total, disabled, onDirty, onChange,
       const next = await api.post<DocumentDetail>(`/documents/${doc.id}/files/${file.position}/tax/ai-suggest`);
       const fresh = next.files.find((f) => f.position === file.position)?.data?.line_suggestions ?? [];
       fillFromSuggestions(fresh);
-      onChange(next, { kind: "info", text: "Rekomendasi AI sudah diisikan ke pilihan PPh per baris. Periksa, lalu klik \"Terapkan pajak\"." });
+      onChange(next, { kind: "info", text: "Rekomendasi AI sudah diisikan ke pilihan pajak per baris. Periksa, lalu klik \"Terapkan pajak\"." });
     } catch (e) {
       setAiError((e as Error).message);
     } finally {
@@ -214,7 +224,7 @@ export function TaxPanel({ doc, file, lines, total, disabled, onDirty, onChange,
       const before = JSON.stringify(current ?? null), after = JSON.stringify(t ?? null);
       onChange(next, before === after
         ? { kind: "info", text: `Pajak bukti ${file.position} sudah sesuai saran sistem; tidak ada yang berubah.` }
-        : { kind: "ok", text: `Saran sistem diterapkan ke bukti ${file.position}: ${t?.mode === "line" ? "PPh per baris" : t?.name ?? "-"}`
+        : { kind: "ok", text: `Saran sistem diterapkan ke bukti ${file.position}: ${t?.mode === "line" ? "Pajak per baris" : t?.name ?? "-"}`
             + `${t?.base_check ? ". DPP dari imbalan jasa yang dibaca AI, cocokkan dengan invoice" : ""}. Periksa sebelum diajukan.` });
     } catch (e) {
       onNotice({ kind: "error", text: (e as Error).message });
@@ -226,6 +236,8 @@ export function TaxPanel({ doc, file, lines, total, disabled, onDirty, onChange,
   const off = disabled || busy;
   const codeName = (c: string) => list.find((r) => r.code === c)?.name ?? c;
   const sign = method === "add" ? "+" : "−";
+  // Tahap 23: jenis pajak ikut ditampilkan di samping kata "Pajak" supaya PIC tidak lupa jenisnya
+  const kindLabel = mode === "line" ? groups.map((g) => codeName(g.code)).join(", ") : code !== "NONE" ? codeName(code) : "";
 
   return (
     <div className="tax-panel">
@@ -233,31 +245,31 @@ export function TaxPanel({ doc, file, lines, total, disabled, onDirty, onChange,
         <div className="section-title">Pajak bukti {file.position} <HelpTip guide="P3" step="jenis" label="pajak per bukti dan DPP" /></div>
         {(suggestion || suggestions.some(Boolean)) && (
           <button type="button" className="btn sm" disabled={off} onClick={applySuggestion}
-            title="Pasang jenis PPh dan DPP sesuai saran sistem ke bukti ini. Cara hitung yang Anda pilih tetap.">
+            title="Pasang jenis pajak dan DPP sesuai saran sistem ke bukti ini. Cara hitung yang Anda pilih tetap.">
             <Wand2 /> Terapkan saran sistem
           </button>
         )}
       </div>
       {!current && (
-        <Alert kind="warn">Pajak bukti {file.position} <b>belum dipilih</b>. Pilih jenis PPh, lalu klik
-          &quot;Terapkan pajak&quot; (termasuk bila tanpa PPh).</Alert>
+        <Alert kind="warn">Pajak bukti {file.position} <b>belum dipilih</b>. Pilih jenis pajak (mis. PPh 23), lalu klik
+          &quot;Terapkan pajak&quot; (termasuk bila tanpa pajak).</Alert>
       )}
 
       <p className="tax-hint method-line">
-        Cara hitung PPh (semua bukti): <b>{method === "add" ? "+ PPh ditambahkan" : "− PPh dipotong"}</b>
+        Cara hitung Pajak (semua bukti): <b>{method === "add" ? "+ Pajak ditambahkan" : "− Pajak dipotong"}</b>
         <span className="muted"> · {METHODS.find((m) => m.value === method)?.formula}. Ubah di bagian atas tab Pajak.</span>
       </p>
       {current?.base_check && (
-        <Alert kind="warn">DPP PPh {rupiah(Number(current.base))} diambil dari imbalan jasa yang dibaca AI dan belum pasti benar.
+        <Alert kind="warn">DPP pajak {rupiah(Number(current.base))} diambil dari imbalan jasa yang dibaca AI dan belum pasti benar.
           Cocokkan dengan invoice (mis. Management Fee). Bila berbeda, ubah DPP lalu klik &quot;Terapkan pajak&quot;.</Alert>
       )}
       {current?.from_table && (
-        <p className="tax-hint"><span className="chip warn">diubah dari tabel voucher</span> Nominal PPh diisi manual di tab Tabel voucher.</p>
+        <p className="tax-hint"><span className="chip warn">diubah dari tabel voucher</span> Nominal pajak diisi manual di tab Tabel voucher.</p>
       )}
 
       <div className="tax-sub">
-        <b>Jenis PPh</b>
-        <div className="seg" role="radiogroup" aria-label="Penerapan PPh">
+        <b>Jenis pajak</b>
+        <div className="seg" role="radiogroup" aria-label="Penerapan pajak">
           <button type="button" role="radio" aria-checked={mode === "invoice"} className={mode === "invoice" ? "active" : ""} disabled={off}
             onClick={() => setMode("invoice")}>Satu jenis untuk seluruh bukti</button>
           <button type="button" role="radio" aria-checked={mode === "line"} className={mode === "line" ? "active" : ""} disabled={off || !lines.length || !calc}
@@ -266,8 +278,8 @@ export function TaxPanel({ doc, file, lines, total, disabled, onDirty, onChange,
         </div>
         {mode === "invoice" && distinctSuggestions.size > 1 && (
           <p className="tax-hint tax-switch">
-            Saran sistem berbeda antarbaris (mis. barang dan jasa). PPh sebaiknya dipilih per baris.{" "}
-            <button type="button" className="btn sm" disabled={off} onClick={() => setMode("line")}>Gunakan PPh per baris</button>
+            Saran sistem berbeda antarbaris (mis. barang dan jasa). Pajak sebaiknya dipilih per baris.{" "}
+            <button type="button" className="btn sm" disabled={off} onClick={() => setMode("line")}>Gunakan pajak per baris</button>
           </p>
         )}
         {mode === "invoice" && suggestion && (
@@ -291,17 +303,20 @@ export function TaxPanel({ doc, file, lines, total, disabled, onDirty, onChange,
         <div className="grid-2">
           {mode === "invoice" && (
             <div className="field">
-              <label htmlFor="tax-code">Jenis PPh</label>
-              <select id="tax-code" className="input" value={code} disabled={off} onChange={(e) => setCode(e.target.value)}>
+              <label htmlFor="tax-code">Jenis pajak</label>
+              <select id="tax-code" className="input" value={code} disabled={off} onChange={(e) => changeKind(e.target.value, npwp)}>
                 {list.map((r) => <option key={r.code} value={r.code}>{r.name}</option>)}
               </select>
-              {list.find((r) => r.code === code)?.description && <small>{list.find((r) => r.code === code)!.description}</small>}
+              {list.find((r) => r.code === code)?.description
+                ? <small>{list.find((r) => r.code === code)!.description}</small>
+                : <small className="muted">Contoh: PPh 23 (jasa badan), PPh 21 (orang pribadi), PPh 4(2) (sewa, konstruksi).</small>}
+              {recalcNote && <small className="warn-text">Jenis pajak atau NPWP berubah: nominal manual dihapus, pajak dihitung ulang otomatis.</small>}
             </div>
           )}
           <div className="field">
             <label htmlFor="tax-npwp">NPWP vendor</label>
             <select id="tax-npwp" className="input" value={npwp ? "1" : "0"} disabled={off || (mode === "invoice" && code === "NONE")}
-              onChange={(e) => setNpwp(e.target.value === "1")}>
+              onChange={(e) => changeKind(code, e.target.value === "1")}>
               <option value="1">Punya NPWP</option>
               <option value="0">Tidak punya NPWP</option>
             </select>
@@ -322,7 +337,7 @@ export function TaxPanel({ doc, file, lines, total, disabled, onDirty, onChange,
                     setCutAmount(String(invoiceCut));
                   }
                 }} />
-              <span>Hitung PPh otomatis <span className="muted">· matikan bila ingin mengisi DPP dan PPh sendiri sesuai bukti</span></span>
+              <span>Hitung pajak otomatis <span className="muted">· matikan bila ingin mengisi DPP dan nominal pajak sendiri sesuai bukti</span></span>
             </label>
             <div className="grid-2">
               <div className="field">
@@ -338,7 +353,7 @@ export function TaxPanel({ doc, file, lines, total, disabled, onDirty, onChange,
                 )}
               </div>
               <div className="field">
-                <label htmlFor="tax-cut">PPh</label>
+                <label htmlFor="tax-cut">Nominal pajak</label>
                 {calc ? (
                   <div className="tax-calc num">{pct(rateOf(code))} × {rupiah(invoiceBase)} = <b>{rupiah(invoiceCut)}</b></div>
                 ) : (
@@ -358,12 +373,12 @@ export function TaxPanel({ doc, file, lines, total, disabled, onDirty, onChange,
           <div className="tax-ai">
             <div>
               <b><Wand2 size={14} /> Saran sistem sudah diisikan</b>
-              <small>Sistem menebak jenis PPh dari uraian tiap baris (tanpa AI). Butuh analisis lebih lanjut? Minta rekomendasi AI; hasilnya tetap perlu Anda periksa sebelum diterapkan.</small>
+              <small>Sistem menebak jenis pajak dari uraian tiap baris (tanpa AI). Butuh analisis lebih lanjut? Minta rekomendasi AI; hasilnya tetap perlu Anda periksa sebelum diterapkan.</small>
             </div>
             <div className="actions">
               <button type="button" className="btn sm" disabled={off} onClick={() => fillFromSuggestions(suggestions)}>Pakai saran sistem per baris</button>
               <button type="button" className="btn sm primary" disabled={off || aiBusy} onClick={askAi}>
-                <Sparkles /> {aiBusy ? "AI sedang menganalisis…" : "Minta rekomendasi AI untuk PPh per baris"}
+                <Sparkles /> {aiBusy ? "AI sedang menganalisis…" : "Minta rekomendasi AI untuk pajak per baris"}
               </button>
             </div>
             {aiError && <Alert kind="warn">{aiError}</Alert>}
@@ -380,16 +395,16 @@ export function TaxPanel({ doc, file, lines, total, disabled, onDirty, onChange,
               <span>Pilih semua</span>
             </label>
             <span className="muted">{selected.size} baris dipilih</span>
-            <select className="input" style={{ width: "auto" }} aria-label="Jenis PPh untuk baris terpilih" value={bulkCode}
+            <select className="input" style={{ width: "auto" }} aria-label="Jenis pajak untuk baris terpilih" value={bulkCode}
               disabled={off} onChange={(e) => setBulkCode(e.target.value)}>
               {pphList.map((r) => <option key={r.code} value={r.code}>{r.name}</option>)}
             </select>
             <button type="button" className="btn sm" disabled={off || !selected.size} onClick={() => applyBulk(bulkCode)}>Terapkan ke baris terpilih</button>
-            <button type="button" className="btn ghost sm" disabled={off || !selected.size} onClick={() => applyBulk("")}>Jadikan tanpa PPh</button>
+            <button type="button" className="btn ghost sm" disabled={off || !selected.size} onClick={() => applyBulk("")}>Jadikan tanpa pajak</button>
           </div>
           <div style={{ overflowX: "auto" }}>
             <table className="table compact tax-lines">
-              <thead><tr><th aria-label="Pilih" /><th>#</th><th>Uraian</th><th className="right">DPP</th><th>PPh</th></tr></thead>
+              <thead><tr><th aria-label="Pilih" /><th>#</th><th>Uraian</th><th className="right">DPP</th><th>Jenis pajak</th></tr></thead>
               <tbody>
                 {lines.map((l, i) => {
                   const r = rows[i];
@@ -404,16 +419,16 @@ export function TaxPanel({ doc, file, lines, total, disabled, onDirty, onChange,
                         {s && (
                           <div className="tax-line-meta">
                             <span className={`chip ${s.source === "ai" ? "" : "gray"}`} title={s.reason}>
-                              Saran {s.source === "ai" ? "AI" : "sistem"}: {s.code === "NONE" ? "tanpa PPh" : codeName(s.code)}
+                              Saran {s.source === "ai" ? "AI" : "sistem"}: {s.code === "NONE" ? "tanpa pajak" : codeName(s.code)}
                             </span>
                           </div>
                         )}
                       </td>
                       <td className="right num nowrap">{rupiah(dpp(i))}</td>
                       <td>
-                        <select className="input sm" aria-label={`PPh baris ${i + 1}`} value={r.pph} disabled={off}
+                        <select className="input sm" aria-label={`Jenis pajak baris ${i + 1}`} value={r.pph} disabled={off}
                           onChange={(e) => setRows((rs) => rs.map((x, n) => (n === i ? { pph: e.target.value } : x)))}>
-                          <option value="">Tanpa PPh</option>
+                          <option value="">Tanpa pajak</option>
                           {pphList.map((x) => <option key={x.code} value={x.code}>{x.name}</option>)}
                         </select>
                       </td>
@@ -424,7 +439,7 @@ export function TaxPanel({ doc, file, lines, total, disabled, onDirty, onChange,
             </table>
           </div>
           <div className="tax-calc num">
-            {groups.length === 0 ? <span className="muted">Belum ada baris yang dikenai PPh.</span> : groups.map((g) => (
+            {groups.length === 0 ? <span className="muted">Belum ada baris yang dikenai pajak.</span> : groups.map((g) => (
               <div key={g.code}>{codeName(g.code)} {pct(g.rate)} × {rupiah(g.base)} ({g.lines.length} baris) = <b>{rupiah(g.amount)}</b></div>
             ))}
           </div>
@@ -434,7 +449,7 @@ export function TaxPanel({ doc, file, lines, total, disabled, onDirty, onChange,
       {gross != null && (
         <div className="tax-result num" aria-live="polite">
           <span>Jumlah bukti <b>{rupiah(gross)}</b></span>
-          <span>{sign} PPh <b>{rupiah(cut)}</b></span>
+          <span>{sign} Pajak{kindLabel ? ` (${kindLabel})` : ""} <b>{rupiah(cut)}</b></span>
           <span className="tax-result-paid">= Dibayar untuk bukti ini <b>{rupiah(paid)}</b></span>
         </div>
       )}
@@ -454,7 +469,7 @@ export function TaxPanel({ doc, file, lines, total, disabled, onDirty, onChange,
 /** Jumlah bukti, PPh per bukti (dipotong atau ditambahkan), dan nilai yang dibayarkan. */
 export function TaxSummaryBox({ summary, multi }: { summary: TaxSummary; multi: boolean }) {
   if (!summary.lines.length) {
-    return <p className="muted" style={{ margin: 0 }}>Tanpa PPh. Voucher membayar <b className="num">{rupiah(summary.net)}</b>.</p>;
+    return <p className="muted" style={{ margin: 0 }}>Tanpa pajak. Voucher membayar <b className="num">{rupiah(summary.net)}</b>.</p>;
   }
   return (
     <dl className="meta tax-summary">

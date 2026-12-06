@@ -1,5 +1,6 @@
 """Unggah invoice, status, dan perbaikan oleh PIC (F1–F3, Layar 02 Unggah Dokumen)."""
 import io
+import json
 import secrets
 import uuid
 from datetime import date, datetime, timedelta, timezone
@@ -74,6 +75,7 @@ def _summary(doc: Document, names: dict[uuid.UUID, str]) -> dict:
         extraction_mode=doc.extraction_mode or ITEMIZED, include_account=bool(doc.include_account),
         auto_tax=bool(getattr(doc, "auto_tax", True)),
         pph_method=doc.pph_method or tax_service.DEDUCT,
+        purpose=doc.purpose,
     )
 
 
@@ -140,13 +142,15 @@ def _voucher_rows(doc: Document) -> list[dict]:
     """Tabel voucher untuk layar. `parts`: baris bawaan penyusun tiap baris (untuk gabung/pisah di layar)."""
     defaults = voucher_service.default_rows(doc)
     by_key = {r["key"]: r for r in defaults}
-    rows = voucher_service.apply_layout(defaults, doc.voucher_rows)
+    rows = voucher_service.apply_layout(defaults, doc.voucher_rows, doc.submitted_date)
     out = []
     for r in rows:
         keys = r.get("keys") or ([r["key"]] if r.get("key") else [])
         parts = [{"key": k, "text": by_key[k]["text"], "amount": by_key[k]["amount"], "source": by_key[k]["source"]}
                  for k in keys if k in by_key]
-        out.append({**r, "keys": keys, "parts": parts})
+        day = r.get("date")
+        out.append({**r, "keys": keys, "parts": parts,
+                    "day": date.fromisoformat(day) if isinstance(day, str) else day})
     return out
 
 
@@ -242,6 +246,24 @@ def _merge_pdfs(parts: list[bytes]) -> bytes:
     return out.getvalue()
 
 
+def _extra_rows_in(raw: str | None) -> list[dict]:
+    """Biaya tanpa lampiran yang diisi di form Unggah (Tahap 23): hanya baris tambahan, divalidasi seperti di tabel."""
+    if not raw or not raw.strip():
+        return []
+    try:
+        entries = json.loads(raw)
+    except ValueError as e:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Format biaya tanpa lampiran tidak dikenali.") from e
+    if not isinstance(entries, list) or len(entries) > 50 or any(
+            not isinstance(x, dict) or "extra" not in x for x in entries):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Format biaya tanpa lampiran tidak dikenali.")
+    try:
+        layout, _ = voucher_service.validate_layout([], entries)
+    except ValueError as e:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(e)) from e
+    return layout
+
+
 @router.post("", response_model=DocumentSummary, status_code=201)
 async def upload_document(
     request: Request,
@@ -275,6 +297,10 @@ async def upload_document(
                     "Tidak dikirim = 1 kotak default klien; kosong = tanpa pemberi persetujuan")] = None,
     submitter_name: Annotated[str | None, Form(max_length=200, description=(
         "Mode MANUAL: nama di kotak \"Diajukan oleh\" (wajib)"))] = None,
+    purpose: Annotated[str | None, Form(max_length=300, description=(
+        "Peruntukan voucher, dicetak di kop (Tahap 23), mis. \"Pembayaran gaji dan operasional Desember\""))] = None,
+    extra_rows: Annotated[str | None, Form(max_length=20000, description=(
+        "Biaya tanpa lampiran (Tahap 23), JSON: [{\"extra\": uraian, \"amount\": jumlah, \"reason\": catatan}]"))] = None,
     user: User = Depends(uploader_roles),
     db: Session = Depends(get_db),
 ):
@@ -290,6 +316,7 @@ async def upload_document(
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT,
                             f"Unggah minimal 1 dan maksimal {max_files} file bukti untuk kategori ini.")
 
+    extras = _extra_rows_in(extra_rows)
     parts = await _read_uploads(files)
 
     # Intake Support mengunggah atas nama PIC yang mendelegasikan (FR-1.4)
@@ -352,6 +379,7 @@ async def upload_document(
         original_filename=summary_name[:300], page_count=total_pages, pic_overrides={},
         signers=signers, extraction_mode=extraction_mode, include_account=include_account,
         auto_tax=auto_tax, pph_method=pph_method,
+        purpose=(purpose or "").strip() or None, voucher_rows=extras or None,
         submitter_signature_png=signature,
         files=[DocumentFile(position=i, file_key=key, original_filename=part.name, page_count=part.pages,
                             source_file_key=source_key, source_format=part.source_format)
@@ -747,8 +775,14 @@ def set_file_tax(document_id: uuid.UUID, position: int, body: TaxChoice,
     if not body.calc and body.mode != "invoice":
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT,
                             "Hitung manual hanya untuk satu jenis PPh per invoice.")
-    new = tax_service.build(rate, body.npwp, body.base, body.base is None, data, mode=body.mode, table=table,
-                            calc=body.calc, manual_amount=body.amount,
+    calc, amount, base = body.calc, body.amount, body.base
+    if _stale_manual_amount(old, body):
+        # Tahap 23 (H1): nominal manual hanya berlaku untuk jenis/NPWP yang sama. Jenis atau NPWP diganti tanpa
+        # mengubah nominalnya → pajak dihitung ulang otomatis (dulu nominal lama terbawa, tampak "tidak berubah")
+        calc, amount = True, None
+        base = None if old.get("from_table") else base
+    new = tax_service.build(rate, body.npwp, base, base is None, data, mode=body.mode, table=table,
+                            calc=calc, manual_amount=amount,
                             method=doc.pph_method or tax_service.DEDUCT)  # Tahap 21: berlaku per voucher
     if body.base_check and body.base is not None and body.mode == "invoice":
         new["base_check"] = True
@@ -761,8 +795,40 @@ def set_file_tax(document_id: uuid.UUID, position: int, body: TaxChoice,
                          field=f"Bukti {position} ({part.original_filename}).pajak",
                          old_value=tax_service.label(old) if old else None, new_value=tax_service.label(new))
     part.data = {**data, "tax": new}
+    _reset_tax_texts(db, user, doc, position, old, new)
     db.commit()
     return _detail(db, doc)
+
+
+def _stale_manual_amount(old: dict | None, body: TaxChoice) -> bool:
+    """Nominal manual yang dikirim ulang apa adanya padahal jenis pajak atau NPWP-nya berganti (Tahap 23, H1)."""
+    if not old or old.get("calc") is not False or body.calc or body.mode != "invoice":
+        return False
+    if body.code == old.get("code") and body.npwp == bool(old.get("npwp")):
+        return False
+    return body.amount is None or old.get("amount") in (None, "") or body.amount == Decimal(str(old["amount"]))
+
+
+def _tax_identity(tax: dict | None) -> tuple | None:
+    """Bagian pajak yang tercetak di uraian baris pajak voucher (jenis, tarif, DPP, NPWP, mode)."""
+    if not tax:
+        return None
+    return (tax.get("mode") or "invoice", tax.get("code"), _fmt(tax.get("rate")), _fmt(tax.get("base")),
+            bool(tax.get("npwp")))
+
+
+def _reset_tax_texts(db: Session, user: User, doc: Document, position: int, old: dict | None,
+                     new: dict | None) -> None:
+    """Tahap 23 (H2): uraian baris pajak yang pernah diubah PIC di tabel voucher kembali ke bawaan bila jenis, tarif,
+    DPP, atau NPWP pajak bukti itu berubah; kalau tidak, voucher tetap mencetak uraian pajak yang lama."""
+    if _tax_identity(old) == _tax_identity(new):
+        return
+    layout, changed = voucher_service.drop_tax_texts(doc.voucher_rows, position)
+    if changed:
+        doc.voucher_rows = layout
+        audit_service.record(db, user, "FIXED_BY_PIC", document_id=doc.id, client_id=doc.client_id,
+                             field=f"Uraian pajak bukti {position} (tabel voucher)", old_value="diubah PIC",
+                             new_value="bawaan, karena pajak bukti berubah")
 
 
 @router.post("/{document_id}/files/{position}/tax/ai-suggest", response_model=DocumentDetail)
@@ -819,14 +885,22 @@ def set_pph_method(document_id: uuid.UUID, body: PphMethodUpdate, user: User = D
 
 
 @router.post("/{document_id}/tax/apply-all", response_model=DocumentDetail)
-def apply_all_taxes(document_id: uuid.UUID, user: User = Depends(uploader_roles), db: Session = Depends(get_db)):
-    """Terapkan saran pajak AI/aturan langsung ke semua bukti yang ada di dokumen ini."""
+def apply_all_taxes(document_id: uuid.UUID, only_empty: bool = False, user: User = Depends(uploader_roles),
+                    db: Session = Depends(get_db)):
+    """Terapkan saran pajak AI/aturan langsung ke bukti di dokumen ini. `only_empty` (Tahap 23, H3): hanya bukti yang
+    belum diatur pajaknya, supaya pilihan PIC tidak tertimpa."""
     doc = _get_document(db, user, document_id)
     ensure_submit_access(db, user, doc.client_id)
-    prefill_tax(db, doc, None, force_apply=True)
+    targets = [f for f in doc.files if not (only_empty and (f.data or {}).get("tax"))]
+    before = {f.position: (f.data or {}).get("tax") for f in targets}
+    if targets:
+        prefill_tax(db, doc, None, only={f.id for f in targets}, force_apply=True)
+    for f in targets:
+        _reset_tax_texts(db, user, doc, f.position, before[f.position], (f.data or {}).get("tax"))
     rebuild_from_files(db, doc)
     audit_service.record(db, user, "TAX_APPLIED_ALL", document_id=doc.id, client_id=doc.client_id,
-                         note=f"Pajak otomatis diterapkan ke {len(doc.files)} bukti")
+                         note=f"Pajak otomatis diterapkan ke {len(targets)} bukti"
+                              + (" yang belum diatur" if only_empty else ""))
     db.commit()
     return _detail(db, doc)
 
@@ -845,6 +919,7 @@ def apply_file_tax_suggestion(document_id: uuid.UUID, position: int, user: User 
     old = (part.data or {}).get("tax")
     prefill_tax(db, doc, None, only={part.id}, force_apply=True)
     new = (part.data or {}).get("tax")
+    _reset_tax_texts(db, user, doc, position, old, new)
     if new is None:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT,
                             "Saran sistem belum bisa diterapkan untuk bukti ini (dasar potongan belum pasti). "
@@ -1146,7 +1221,8 @@ def voucher_preview(document_id: uuid.UUID, attachments: bool = True, user: User
     signers = doc.signers or []
     signatures = [img if s.get("kind") == "PENGAJU" and s.get("signature") is True else None
                   for s, img in zip(signers, signature_service.for_signers(db, signers, doc))]
-    pdf = voucher_service.render_voucher(doc, "SIMULASI", user, now, signatures, simulation=True)
+    pdf = voucher_service.render_voucher(doc, "SIMULASI", user, now, signatures, simulation=True,
+                                         submitter=voucher_service.submitter_name(doc, db))
     if not attachments:
         return Response(pdf, media_type="application/pdf",
                         headers={"Content-Disposition": f'inline; filename="simulasi-{doc.request_id}.pdf"'})
@@ -1378,6 +1454,12 @@ def set_options(document_id: uuid.UUID, body: OptionsUpdate, request: Request, b
         raise HTTPException(status.HTTP_409_CONFLICT,
                             f"Pengaturan hanya bisa diubah saat Draf atau Ada kendala (sekarang {doc.status.value}).")
     changed = reread = False
+    purpose = (body.purpose or "").strip() or None
+    if body.purpose is not None and purpose != doc.purpose:
+        audit_service.record(db, user, "OPTION_CHANGED", document_id=doc.id, client_id=doc.client_id,
+                             field="Peruntukan", old_value=doc.purpose, new_value=purpose)
+        doc.purpose = purpose
+        changed = True
     if body.include_account is not None and body.include_account != bool(doc.include_account):
         audit_service.record(db, user, "OPTION_CHANGED", document_id=doc.id, client_id=doc.client_id,
                              field="include_account", old_value=str(bool(doc.include_account)).lower(),

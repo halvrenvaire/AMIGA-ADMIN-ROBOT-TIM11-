@@ -25,7 +25,7 @@ const ACTION: Record<string, [string, "" | "ok" | "warn" | "bad"]> = {
   E_SIGNATURE_APPLIED: ["Tanda tangan elektronik dibubuhkan", "ok"],
   CLASSIFICATION_DECIDED: ["Klasifikasi dokumen diputuskan reviewer", "warn"],
   ACCOUNT_CONFIRMED_BY_REVIEWER: ["Rekening dikonfirmasi manual oleh reviewer", "warn"],
-  TAX_AI_SUGGESTED: ["Rekomendasi AI untuk PPh per baris diminta", ""],
+  TAX_AI_SUGGESTED: ["Rekomendasi AI untuk pajak per baris diminta", ""],
   INVOICES_SPLIT: ["Berkas gabungan dipisah per invoice oleh AI", ""],
   SPLIT_REQUESTED: ["PIC meminta AI memeriksa bukti gabungan", ""],
   INVOICES_SPLIT_CHECKED: ["AI memeriksa bukti: hanya satu invoice, tidak dipisah", ""],

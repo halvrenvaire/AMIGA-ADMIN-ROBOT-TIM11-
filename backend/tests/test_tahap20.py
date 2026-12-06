@@ -1,6 +1,7 @@
 """Tahap 20 (feedback 6 Nov 2026): terapkan saran pajak per bukti, tabel voucher diatur PIC, lampiran diatur PIC
 dengan saran tata letak dari bentuk bukti."""
 import io
+import re
 from decimal import Decimal
 
 from pypdf import PdfReader, PdfWriter
@@ -76,7 +77,9 @@ def test_pic_renames_reorders_merges_and_adds_a_note(extractor):
     assert [(x["text"], x["amount"] and Decimal(x["amount"])) for x in body["voucher_rows"]] == [
         ("Perjalanan dinas survei lokasi", None), ("Tol pulang", 27000), ("Tol berangkat (2 bukti)", 54000)]
     text = text_of(preview(doc_id, attachments=False))
-    assert "Perjalanan dinas survei lokasi 1 Tol pulang Rp 27.000 2 Tol berangkat (2 bukti) Rp 54.000" in text
+    # Tahap 23: kolom Tanggal dan Qty di antara uraian dan jumlah
+    assert re.search(r"Perjalanan dinas survei lokasi 1 \S+ Tol pulang 1 Rp 27\.000 2 \S+ Tol berangkat \(2 bukti\) 1 Rp 54\.000",
+                     text)
     assert "TOTAL DIBAYARKAN Rp 81.000" in text
     # Kembali ke bawaan
     r = api(PIC).delete(f"/documents/{doc_id}/voucher-rows")

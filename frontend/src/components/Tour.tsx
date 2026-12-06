@@ -28,7 +28,7 @@ const PAGE_TOURS: PageTour[] = [
       { target: "#client", action: "isi", title: "Klien", body: "Perusahaan yang mengajukan voucher." },
       { target: "[data-tour=submitter]", action: "isi", title: "Diajukan oleh", body: "Nama, jabatan, dan tanda tangan pengaju yang dicetak di voucher." },
       { target: ".mode-cards", action: "klik", title: "Mode baca AI", body: "Total saja (bawaan) atau Rincian per barang/jasa." },
-      { target: "[data-tour=upload-method]", action: "klik", title: "Cara hitung PPh", body: "Dikurangi atau ditambahkan, berlaku untuk semua bukti. Bisa diubah di draf." },
+      { target: "[data-tour=upload-method]", action: "klik", title: "Cara hitung Pajak", body: "Dikurangi atau ditambahkan, berlaku untuk semua bukti. Bisa diubah di draf." },
       { target: ".drop", action: "isi", title: "File bukti", body: "PDF atau foto invoice. Satu PDF boleh berisi beberapa invoice." },
       { target: ".upload-form .actions .btn.primary", action: "klik", real: true, title: "Simpan draf & lanjutkan", body: "AI mulai membaca dan Anda dibawa ke halaman draf." },
     ],
@@ -74,7 +74,7 @@ const PAGE_TOURS: PageTour[] = [
   {
     match: /^\/referensi\/tarif-pajak/, name: "Tarif pajak",
     steps: [
-      { target: "table", action: "periksa", title: "Tabel tarif pajak", body: "Tarif PPh dengan dan tanpa NPWP yang dipakai sistem. Perubahan tarif tidak mengubah draf yang sudah dihitung." },
+      { target: "table", action: "periksa", title: "Tabel tarif pajak", body: "Tarif pajak dengan dan tanpa NPWP yang dipakai sistem. Perubahan tarif tidak mengubah draf yang sudah dihitung." },
     ],
   },
 ];

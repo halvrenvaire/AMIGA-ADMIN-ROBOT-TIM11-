@@ -107,9 +107,11 @@ def _money(value: Decimal | None) -> str:
 
 
 def render_voucher(doc: Document, voucher_no: str, approver: User, approved_at: datetime,
-                   signatures: list[bytes | None] | None = None, simulation: bool = False) -> bytes:
+                   signatures: list[bytes | None] | None = None, simulation: bool = False,
+                   submitter: str | None = None) -> bytes:
     """`signatures`: spesimen tanda tangan elektronik per penanda tangan di `doc.signers` (urutan sama).
-    `simulation`: simulasi untuk PIC sebelum dikirim ke reviewer; diberi tanda SIMULASI di setiap halaman."""
+    `simulation`: simulasi untuk PIC sebelum dikirim ke reviewer; diberi tanda SIMULASI di setiap halaman.
+    `submitter`: nama pengaju untuk kop (Tahap 23); kosong = dari penanda tangan "Diajukan oleh"."""
     ex = doc.extraction
     approved_at = approved_at.astimezone(WIB)
     pdf = FPDF(format="A4")
@@ -119,28 +121,42 @@ def render_voucher(doc: Document, voucher_no: str, approver: User, approved_at: 
     client_header(pdf, doc.client, "Simulasi Voucher Pengeluaran" if simulation else "Voucher Pengeluaran")
     pdf.set_y(32)
 
+    rows, paid = voucher_table(doc)
+    # Kop mengikuti contoh voucher klien (Tahap 23): pita judul, lalu Nomor, Nama pengaju, Peruntukan, Tanggal, Nominal.
+    # Klien, Request ID, vendor, serta nomor dan tanggal invoice tetap tidak dicetak (feedback owner 19 Okt 2026)
+    pdf.set_draw_color(70, 70, 70)
+    pdf.set_fill_color(221, 221, 221)
     pdf.set_font("Helvetica", "B", 13)
-    pdf.cell(0, 7, f"VOUCHER PENGELUARAN {voucher_no}", new_x="LMARGIN", new_y="NEXT")
+    pdf.cell(0, 9, "VOUCHER PENGELUARAN", border=1, align="C", fill=True, new_x="LMARGIN", new_y="NEXT")
+    pending = "(terbit setelah disetujui)"
+    purpose = (getattr(doc, "purpose", None) or "").strip()
+    kop = [("Nomor", pending if simulation else voucher_no),
+           ("Nama", submitter or submitter_name(doc) or "-"),
+           *([("Peruntukan", purpose)] if purpose else []),
+           ("Tanggal", pending if simulation else approved_at.strftime("%d-%m-%Y")),
+           ("Nominal", _money(paid))]
+    top = pdf.get_y()
     pdf.ln(2)
-    pdf.set_font("Helvetica", "", 10)
-    # Klien, Request ID, vendor, serta nomor dan tanggal invoice tidak dicetak (feedback owner 19 Okt 2026)
-    rows = [("Tgl. Voucher", "(terbit setelah disetujui)" if simulation else approved_at.strftime("%d-%m-%Y"))]
-    for label, value in rows:
-        pdf.cell(32, 6, label)
-        # multi_cell: beberapa nomor invoice dalam satu voucher bisa lebih dari satu baris
-        pdf.multi_cell(0, 6, f": {_t(value)}", new_x="LMARGIN", new_y="NEXT")
-    pdf.ln(4)
+    for label, value in kop:
+        pdf.set_x(pdf.l_margin + 4)
+        pdf.set_font("Helvetica", "B", 10)
+        pdf.cell(36, 6, label)
+        pdf.set_font("Helvetica", "", 10)
+        # multi_cell: peruntukan panjang dibungkus ke baris berikutnya
+        pdf.multi_cell(pdf.epw - 44, 6, _t(value), new_x="LMARGIN", new_y="NEXT")
+    pdf.ln(2)
+    pdf.rect(pdf.l_margin, top, pdf.epw, pdf.get_y() - top)
+    pdf.ln(5)
 
     # Tabel fpdf2: uraian panjang dibungkus ke baris berikutnya dan tinggi baris menyesuaikan,
     # sehingga teks tidak meluber ke kolom lain. Header diulang bila tabel berlanjut ke halaman baru.
     pdf.set_draw_color(150, 160, 165)
     pdf.set_fill_color(255, 255, 255)
     pdf.set_font("Helvetica", "", 9)
-    rows, paid = voucher_rows(doc)
     with pdf.table(
         cell_fill_mode=TableCellFillMode.NONE,
-        col_widths=(12, 136, 42),
-        text_align=("CENTER", "LEFT", "RIGHT"),
+        col_widths=(10, 24, 112, 12, 32),
+        text_align=("CENTER", "CENTER", "LEFT", "CENTER", "RIGHT"),
         headings_style=FontFace(emphasis="BOLD", fill_color=(235, 245, 246)),
         line_height=5,
         padding=1.5,
@@ -149,22 +165,27 @@ def render_voucher(doc: Document, voucher_no: str, approver: User, approved_at: 
         repeat_headings=1,
     ) as table:
         header = table.row()
-        for title in ("No", "Uraian", "Jumlah"):
+        # Kolom Tanggal dan Qty mengikuti contoh voucher klien (Tahap 23)
+        for title in ("No", "Tanggal", "Uraian", "Qty", "Jumlah"):
             header.cell(title, align="CENTER")
         no = 0
-        for text, amount, is_cut in rows:
+        for r in rows:
             row = table.row()
-            if amount is None:  # baris keterangan dari PIC: tanpa nomor dan jumlah
+            if r["amount"] is None:  # baris keterangan dari PIC: tanpa nomor dan jumlah
                 row.cell("")
-                row.cell(_t(text), style=FontFace(emphasis="ITALICS"))
+                row.cell("")
+                row.cell(_t(r["text"]), style=FontFace(emphasis="ITALICS"))
+                row.cell("")
                 row.cell("")
                 continue
             no += 1
             row.cell(str(no))
-            row.cell(_t(text))
-            row.cell(f"({_money(amount)})" if is_cut else _money(amount))
+            row.cell(_date_text(r.get("date")))
+            row.cell(_t(r["text"]))
+            row.cell(_qty(r["qty"]) if r.get("qty") is not None else "1")
+            row.cell(f"({_money(r['amount'])})" if r["cut"] else _money(r["amount"]))
         total = table.row(style=FontFace(emphasis="BOLD", size_pt=10))
-        total.cell("TOTAL DIBAYARKAN", colspan=2, align="RIGHT")
+        total.cell("TOTAL DIBAYARKAN", colspan=4, align="RIGHT")
         total.cell(_money(paid))
     pdf.ln(12)
 
@@ -202,6 +223,30 @@ def payee_accounts(doc) -> list[tuple[str | None, str | None, str | None]]:
         seen.add(number)
         out.append((data.get("bank_name"), number, data.get("account_name")))
     return out
+
+
+def _date_text(value) -> str:
+    """Tanggal baris voucher (dd-mm-yyyy); kosong = "-"."""
+    if value in (None, ""):
+        return "-"
+    try:
+        return (value if hasattr(value, "strftime") else datetime.fromisoformat(str(value))).strftime("%d-%m-%Y")
+    except ValueError:
+        return _t(value)
+
+
+def submitter_name(doc, db: Session | None = None) -> str | None:
+    """Nama pengaju untuk kop voucher (Tahap 23): kotak "Diajukan oleh" pertama (profil PIC atau isian manual). Bila
+    kosong, nama akun PIC yang diwakili Intake Support, lalu nama pengunggah."""
+    for s in getattr(doc, "signers", None) or []:
+        if s.get("kind") == "PENGAJU" and (s.get("name") or "").strip():
+            return s["name"].strip()
+    if db is not None:
+        for user_id in (getattr(doc, "on_behalf_of", None), getattr(doc, "uploaded_by", None)):
+            user = db.get(User, user_id) if user_id else None
+            if user and user.full_name:
+                return user.full_name
+    return None
 
 
 def _dec(value) -> Decimal | None:
@@ -247,9 +292,12 @@ def default_rows(doc) -> list[dict]:
         source, tax_source = f"Bukti {pos}", f"Pajak bukti {pos}"
         cut = tax_service.method_of(tax) != tax_service.ADD
 
+        # Tahap 23: kolom Tanggal = tanggal bukti (cadangan: tanggal pengajuan), Qty = qty rincian (lainnya 1)
+        day = data.get("invoice_date") or getattr(doc, "submitted_date", None)
+
         def tax_row(key: str, name: str, rate, base, what: str, value: Decimal) -> dict:
             return {"key": key, "text": _cut_text(tax, name, rate, base, what), "amount": value, "cut": cut,
-                    "source": tax_source, "tax": True}
+                    "source": tax_source, "tax": True, "date": day, "qty": Decimal(1)}
 
         # PPh per baris: dicetak setelah barang terakhir yang dikenai jenis itu
         cuts_after: dict[int, list[dict]] = {}
@@ -261,7 +309,8 @@ def default_rows(doc) -> list[dict]:
             qty, unit = _dec(li.get("qty")), _dec(li.get("unit_price"))
             detail = f" ({_qty(qty)} x {_money(unit)})" if qty is not None and unit is not None else ""
             rows.append({"key": f"f{pos}:l{index}", "text": f"{tag}{li.get('description') or '-'}{detail}",
-                         "amount": _dec(li.get("subtotal")) or Decimal(0), "cut": False, "source": source})
+                         "amount": _dec(li.get("subtotal")) or Decimal(0), "cut": False, "source": source,
+                         "date": day, "qty": qty if qty is not None else Decimal(1)})
             for g in cuts_after.get(index, []):
                 rows.append(tax_row(f"f{pos}:pph:{g['code']}", g["name"], g["rate"], g["base"],
                                     tax_service.line_names(data, g["lines"]), _dec(g["amount"])))
@@ -269,7 +318,8 @@ def default_rows(doc) -> list[dict]:
             # Invoice tanpa rincian / mode total saja: satu baris per invoice berisi uraian transaksinya
             # (uraian sudah menyebut nomor invoice, jadi tanpa awalan [nomor])
             text = (data.get("description") or "").strip() or default_description(data) or "Invoice"
-            rows.append({"key": f"f{pos}:t", "text": text, "amount": total, "cut": False, "source": source})
+            rows.append({"key": f"f{pos}:t", "text": text, "amount": total, "cut": False, "source": source,
+                         "date": day, "qty": Decimal(1)})
         if tax.get("mode") != "line" and tax and tax.get("code") != tax_service.NONE and _dec(tax.get("amount")):
             what = items[0][1].get("description") if len(items) == 1 else (data.get("invoice_no") or "invoice ini")
             rows.append(tax_row(f"f{pos}:pph", tax["name"], tax["rate"], tax.get("base"), what or "-",
@@ -322,7 +372,9 @@ def validate_layout(defaults: list[dict], layout: list) -> tuple[list[dict], dic
             amount = _amount_in(entry["amount"], f"baris \"{text[:40]}\"")
             if amount == 0:
                 raise ValueError(f"Jumlah baris tambahan \"{text[:40]}\" tidak boleh nol")
-            out.append({"extra": text[:TEXT_MAX], "amount": str(amount)})
+            # Tahap 23: catatan alasan biaya tanpa lampiran untuk reviewer (tidak dicetak di voucher)
+            reason = str(entry.get("reason") or "").strip()[:TEXT_MAX]
+            out.append({"extra": text[:TEXT_MAX], "amount": str(amount), **({"reason": reason} if reason else {})})
             continue
         keys = [str(k) for k in entry.get("keys") or []]
         if not keys:
@@ -351,6 +403,19 @@ def validate_layout(defaults: list[dict], layout: list) -> tuple[list[dict], dic
     return out, amounts
 
 
+def drop_tax_texts(layout: list | None, pos: int) -> tuple[list | None, bool]:
+    """Hapus uraian buatan PIC untuk baris pajak bukti `pos` (`f<pos>:pph`, `f<pos>:pph:<kode>`); baris gabungan
+    dibiarkan. Mengembalikan (susunan baru, ada yang berubah?)."""
+    prefix = f"f{pos}:pph"
+    out, changed = [], False
+    for entry in layout or []:
+        keys = entry.get("keys") or [] if isinstance(entry, dict) else []
+        if len(keys) == 1 and entry.get("text") and (keys[0] == prefix or keys[0].startswith(prefix + ":")):
+            entry, changed = {**entry, "text": None}, True
+        out.append(entry)
+    return (out if layout else layout), changed
+
+
 def extra_total(layout: list | None) -> Decimal:
     """Jumlah baris tambahan PIC (Tahap 21); ikut menambah/mengurangi total dibayarkan."""
     total = Decimal(0)
@@ -363,10 +428,11 @@ def extra_total(layout: list | None) -> Decimal:
     return total
 
 
-def apply_layout(defaults: list[dict], layout: list | None) -> list[dict]:
+def apply_layout(defaults: list[dict], layout: list | None, submitted=None) -> list[dict]:
     """Baris tabel voucher setelah pengaturan PIC. Jumlah selalu dari baris bawaan (bukti dan pajak terbaru).
     Kunci yang sudah tidak ada dilewati; baris bawaan yang belum diatur disisipkan setelah baris sebelumnya.
-    Baris tambahan (Tahap 21) membawa jumlahnya sendiri; jumlah minus dicetak sebagai potongan."""
+    Baris tambahan (Tahap 21) membawa jumlahnya sendiri; jumlah minus dicetak sebagai potongan.
+    `submitted`: tanggal pengajuan, dipakai sebagai tanggal baris tambahan (Tahap 23)."""
     if not layout:
         return [dict(r) for r in defaults]
     by_key = {r["key"]: r for r in defaults}
@@ -385,7 +451,8 @@ def apply_layout(defaults: list[dict], layout: list | None) -> list[dict]:
             except ArithmeticError:
                 continue
             entries.append({"key": None, "keys": [], "text": str(entry["extra"]), "amount": abs(amount),
-                            "cut": amount < 0, "source": "Ditambahkan PIC", "extra": True})
+                            "cut": amount < 0, "source": "Ditambahkan PIC", "extra": True,
+                            "reason": entry.get("reason"), "date": submitted, "qty": Decimal(1)})
             continue
         keys = [k for k in entry.get("keys") or [] if k in by_key and k not in placed]
         if not keys or len({by_key[k]["cut"] for k in keys}) > 1:
@@ -404,6 +471,13 @@ def apply_layout(defaults: list[dict], layout: list | None) -> list[dict]:
         placed = {k: (j + 1 if j > prev else j) for k, j in placed.items()}
         placed[r["key"]] = prev + 1
     return entries
+
+
+def voucher_table(doc) -> tuple[list[dict], Decimal]:
+    """Baris tabel voucher untuk PDF (Tahap 23: dengan tanggal dan qty) dan total dibayarkan."""
+    rows = apply_layout(default_rows(doc), getattr(doc, "voucher_rows", None), getattr(doc, "submitted_date", None))
+    paid = sum((-r["amount"] if r["cut"] else r["amount"] for r in rows if r["amount"] is not None), Decimal(0))
+    return rows, paid
 
 
 def voucher_rows(doc) -> tuple[list[tuple[str, Decimal | None, bool]], Decimal]:
@@ -520,7 +594,7 @@ def create_voucher(db: Session, doc: Document, approver: User) -> Voucher:
     file_key = f"vouchers/{voucher_no.replace('/', '-')}.pdf"
     signers = getattr(doc, "signers", None) or []
     signatures = signature_service.for_signers(db, signers, doc)
-    pdf = render_voucher(doc, voucher_no, approver, now, signatures)
+    pdf = render_voucher(doc, voucher_no, approver, now, signatures, submitter=submitter_name(doc, db))
     storage.save(file_key, voucher_attachments.append_attachments(pdf, doc, voucher_no))
     names = [s["name"] for s, img in zip(signers, signatures) if img]
     if names:

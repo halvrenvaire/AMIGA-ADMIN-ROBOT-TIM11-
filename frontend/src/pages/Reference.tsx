@@ -315,7 +315,7 @@ export function TaxRates() {
       <div className="page-head">
         <div>
           <h1>Tarif pajak</h1>
-          <p>Jenis potongan PPh yang bisa dipilih PIC untuk tiap invoice. AI hanya menyarankan; PIC yang memutuskan.
+          <p>Jenis potongan pajak yang bisa dipilih PIC untuk tiap invoice. AI hanya menyarankan; PIC yang memutuskan.
             Tarif disalin saat dipilih, jadi perubahan di sini tidak mengubah draf atau voucher yang sudah ada.</p>
         </div>
       </div>

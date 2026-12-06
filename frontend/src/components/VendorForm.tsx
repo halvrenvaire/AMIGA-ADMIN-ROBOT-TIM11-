@@ -6,7 +6,7 @@ import { Alert, Modal } from "./ui";
 
 export const VENDOR_FIELDS: { key: keyof Vendor; label: string; hint?: string; wide?: boolean }[] = [
   { key: "name", label: "Nama perusahaan vendor", wide: true },
-  { key: "npwp", label: "NPWP", hint: "mis. 01.234.567.8-901.000. Kosongkan bila vendor tidak punya NPWP (tarif PPh lebih tinggi)." },
+  { key: "npwp", label: "NPWP", hint: "mis. 01.234.567.8-901.000. Kosongkan bila vendor tidak punya NPWP (tarif pajak lebih tinggi)." },
   { key: "contact_name", label: "Nama kontak" },
   { key: "phone", label: "Telepon" },
   { key: "email", label: "Email" },

@@ -6,6 +6,7 @@ import { useAuth } from "../auth";
 import { SignerPicker } from "../components/SignerPicker";
 import { EMPTY_PROFILE, SubmitterProfileFields, type LockedProfile, type SubmitterProfile } from "../components/SubmitterProfile";
 import { SignatureImage } from "../components/Signature";
+import { ExtraCosts, extraInvalid, extraRowsOf, type ExtraCost } from "../components/ExtraCosts";
 import { MethodPicker } from "../components/TaxPanel";
 import { HelpTip } from "../components/Tour";
 import { Alert, Modal } from "../components/ui";
@@ -54,6 +55,8 @@ export function Upload() {
   const [includeAccount, setIncludeAccount] = useState(false);
   const [autoTax, setAutoTax] = useState(true);
   const [pphMethod, setPphMethod] = useState<TaxMethod>("deduct");
+  const [purpose, setPurpose] = useState("");
+  const [extraCosts, setExtraCosts] = useState<ExtraCost[]>([]);
   const [files, setFiles] = useState<File[]>([]);
   // File yang sedang dilihat di pratinjau (hanya di browser, belum dikirim ke server)
   const [previewFile, setPreviewFile] = useState<File | null>(null);
@@ -101,6 +104,7 @@ export function Upload() {
     e.preventDefault();
     if (!clientId) { setError("Pilih perusahaan yang mengajukan."); return; }
     if (!files.length) { setError("Pilih minimal 1 file invoice (PDF atau foto)."); return; }
+    if (extraInvalid(extraCosts)) { setError("Lengkapi uraian dan jumlah setiap biaya tanpa lampiran, atau hapus barisnya."); return; }
     if (files.length > MAX_FILES) { setError(`Kategori ini maksimal ${MAX_FILES} file bukti. Hapus sebagian file atau pilih kategori lain.`); return; }
     const form = new FormData();
     form.set("client_id", clientId);
@@ -111,6 +115,8 @@ export function Upload() {
     form.set("include_account", String(includeAccount));
     form.set("auto_tax", String(autoTax));
     form.set("pph_method", pphMethod);
+    if (purpose.trim()) form.set("purpose", purpose.trim());
+    if (extraCosts.length) form.set("extra_rows", JSON.stringify(extraRowsOf(extraCosts)));
     form.set("submitter_source", profile.source);
     if (profile.source === "MANUAL") {
       form.set("submitter_name", profile.name.trim());
@@ -175,6 +181,11 @@ export function Upload() {
                 onChange={(e) => setSubmittedDate(e.target.value)} />
             </div>
           </div>
+          <div className="field" data-tour="purpose">
+            <label htmlFor="purpose">Peruntukan <span className="muted">· dicetak di kop voucher, bisa diubah sebelum diajukan</span></label>
+            <input id="purpose" className="input" maxLength={300} value={purpose} onChange={(e) => setPurpose(e.target.value)}
+                   placeholder="mis. Pembayaran gaji November, reimburse, dan operasional Desember 2026" />
+          </div>
 
           <div data-tour="submitter">
             <div className="section-title">2. Diajukan oleh</div>
@@ -203,7 +214,7 @@ export function Upload() {
           <small className="muted">Mode masih bisa diganti di halaman berikutnya.</small>
 
           <div className="field" data-tour="upload-method">
-            <label>Cara hitung PPh <HelpTip guide="P1" step="metode" label="cara hitung PPh" /> <span className="muted">· berlaku untuk semua bukti, bisa diubah di draf</span></label>
+            <label>Cara hitung Pajak <HelpTip guide="P1" step="metode" label="cara hitung Pajak" /> <span className="muted">· berlaku untuk semua bukti, bisa diubah di draf</span></label>
             <MethodPicker value={pphMethod} onChange={setPphMethod} />
           </div>
 
@@ -235,7 +246,7 @@ export function Upload() {
               {includeAccount && <small className="muted">AI ikut membaca bank dan nomor rekening, lalu dicek ke data vendor dan dicetak di voucher.</small>}
               <label className="toggle">
                 <input type="checkbox" checked={autoTax} onChange={(e) => setAutoTax(e.target.checked)} />
-                Atur pajak secara otomatis <span className="muted">· sistem langsung menerapkan rekomendasi PPh ke setiap bukti (bisa diubah di draf)</span>
+                Atur pajak secara otomatis <span className="muted">· sistem langsung menerapkan rekomendasi pajak ke setiap bukti (bisa diubah di draf)</span>
               </label>
             </div>
           </details>
@@ -268,6 +279,10 @@ export function Upload() {
             </div>
           )}
           <input ref={inputRef} type="file" accept={ACCEPT} multiple hidden onChange={(e) => add(e.target.files)} />
+
+          <div className="section-title">6. Biaya tanpa lampiran <span className="muted">(opsional)</span></div>
+          <small className="muted">Biaya yang tidak punya file bukti, mis. biaya admin bank. Ikut total voucher dan bisa diubah sebelum diajukan.</small>
+          <ExtraCosts value={extraCosts} onChange={setExtraCosts} disabled={busy} />
 
           <div className="actions" style={{ justifyContent: "flex-end" }}>
             <button className="btn primary" disabled={busy || !clients.length || !files.length || !clientId}>

@@ -123,8 +123,10 @@ def test_voucher_shows_deduction_and_pays_net(extractor):
     approve(doc)
     text = pdf_text(api(PIC).get(f"/documents/{doc['id']}/voucher").content)
     # Potongan menjadi baris bernomor tepat di bawah barangnya (feedback owner 20 Okt 2026)
-    assert re.search(r"1 Jasa konsultan pajak Oktober \(1 x Rp ?900\.000\) Rp ?900\.000 "
-                     r"2 Potongan PPh 23 \(Rp ?900\.000 x 2%\) Jasa konsultan pajak Oktober \(Rp ?18\.000\)", text)
+    # Tahap 23: kolom Tanggal dan Qty
+    D = r"\d\d-\d\d-\d{4} "
+    assert re.search(rf"1 {D}Jasa konsultan pajak Oktober \(1 x Rp ?900\.000\) 1 Rp ?900\.000 "
+                     rf"2 {D}Potongan PPh 23 \(Rp ?900\.000 x 2%\) Jasa konsultan pajak Oktober 1 \(Rp ?18\.000\)", text)
     assert re.search(r"TOTAL DIBAYARKAN Rp ?882\.000", text)
     row = next(r for r in api(PIC).get("/vouchers").json() if r["document_id"] == doc["id"])
     assert (Decimal(row["total"]), Decimal(row["gross"]), Decimal(row["tax_total"])) == (882000, 900000, 18000)
@@ -204,7 +206,8 @@ def test_ppn_printed_on_the_receipt_is_just_part_of_its_total(extractor):
     send(doc_id)
     approve(detail(doc_id))
     text = pdf_text(api(PIC).get(f"/documents/{doc_id}/voucher").content)
-    assert re.search(r"1 COFFEE PRECIOUS CARGO 1 KG \(3 x Rp ?285\.000\) Rp ?855\.000 2 PPN Rp ?94\.050", text)
+    D = r"\d\d-\d\d-\d{4} "  # Tahap 23: kolom Tanggal dan Qty
+    assert re.search(rf"1 {D}COFFEE PRECIOUS CARGO 1 KG \(3 x Rp ?285\.000\) 3 Rp ?855\.000 2 {D}PPN 1 Rp ?94\.050", text)
     assert "termasuk PPN" not in text
     assert re.search(r"TOTAL DIBAYARKAN Rp ?931\.950", text)
 

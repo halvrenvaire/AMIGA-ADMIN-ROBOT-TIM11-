@@ -7022,3 +7022,24 @@ kbd {
   .tour-spot.pulse, .guide-center { animation: none; }
   .todo-card { transition: none; }
 }
+
+/* --- Tahap 23: biaya tanpa lampiran, dialog sebelum diajukan, jenis pajak di bar total --- */
+.extra-costs { display: flex; flex-direction: column; gap: 8px; }
+.extra-cost-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.extra-cost { display: grid; grid-template-columns: minmax(0, 2fr) minmax(110px, 1fr) minmax(0, 2fr) auto; gap: 6px; align-items: center; }
+.extra-cost .input.num { text-align: right; }
+@media (max-width: 720px) {
+  .extra-cost { grid-template-columns: minmax(0, 1fr) 120px auto; }
+  .extra-cost .extra-reason { grid-column: 1 / -1; grid-row: 2; }
+}
+.submit-review { display: flex; flex-direction: column; gap: 12px; }
+.submit-sum { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 16px; margin: 4px 0 0;
+  padding: 12px 14px; border-radius: 10px; background: var(--primary-50); }
+.submit-sum dt, .submit-sum dd { margin: 0; }
+.submit-sum dd { text-align: right; font-weight: 600; }
+.submit-sum .submit-total { color: var(--primary-700); font-weight: 700; }
+[data-theme="dark"] .submit-sum { background: var(--line-soft); }
+[data-theme="dark"] .submit-sum .submit-total { color: var(--fg); }
+.ws-totals .tax-kinds { font-size: 12px; }
+.vrow-reason { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
+.vrow-reason .input { flex: 1; min-width: 160px; }

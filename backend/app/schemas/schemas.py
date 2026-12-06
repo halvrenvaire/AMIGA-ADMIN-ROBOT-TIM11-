@@ -271,6 +271,7 @@ class DocumentSummary(BaseModel):
     include_account: bool = False  # rekening tujuan diisi, dicek, dan dicetak di voucher
     auto_tax: bool = True  # otomatis terapkan saran pajak per invoice
     pph_method: Literal["deduct", "add"] = "deduct"  # Tahap 21: cara hitung PPh untuk seluruh voucher
+    purpose: str | None = None  # Tahap 23: Peruntukan di kop voucher
 
 
 class IssueItem(BaseModel):
@@ -429,6 +430,9 @@ class VoucherRowOut(BaseModel):
     note: bool = False
     merged: bool = False
     extra: bool = False  # baris tambahan PIC (Tahap 21): uraian dan jumlah diisi PIC
+    reason: str | None = None  # Tahap 23: catatan alasan biaya tanpa lampiran (untuk reviewer, tidak dicetak)
+    day: date | None = None  # Tahap 23: kolom Tanggal di voucher (tanggal bukti / pengajuan)
+    qty: Decimal | None = None  # Tahap 23: kolom Qty di voucher
     parts: list[dict] = []  # baris bawaan penyusun: {key, text, amount, source}
 
 
@@ -485,6 +489,7 @@ class OptionsUpdate(BaseModel):
     extraction_mode: Literal["TOTAL_ONLY", "ITEMIZED"] | None = None
     include_account: bool | None = None
     auto_tax: bool | None = None
+    purpose: str | None = Field(None, max_length=300)  # Tahap 23: Peruntukan di kop voucher ("" = dikosongkan)
 
 
 class TaxRateOut(BaseModel):

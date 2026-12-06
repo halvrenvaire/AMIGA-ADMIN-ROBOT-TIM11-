@@ -248,6 +248,8 @@ class Document(Base):
     pph_method: Mapped[str] = mapped_column(String(10), default="deduct", server_default="deduct")
     # Tahap 21: lampiran untuk seluruh voucher: {"per_page": 1/2/4/6/8/10 | None (saran sistem), "dedupe": bool}
     attachment_settings: Mapped[dict | None] = mapped_column(JSONB)
+    # Tahap 23: Peruntukan voucher (kop voucher), diisi di form Unggah dan bisa diubah sebelum diajukan
+    purpose: Mapped[str | None] = mapped_column(String(300))
     # Spesimen tanda tangan "Diajukan oleh" yang diunggah/dipilih saat pengajuan (salinan, bukan rujukan)
     submitter_signature_png: Mapped[bytes | None] = mapped_column(LargeBinary, deferred=True)
     status: Mapped[DocStatus] = mapped_column(Enum(DocStatus, name="doc_status"), index=True)

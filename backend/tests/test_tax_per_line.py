@@ -18,6 +18,8 @@ from tests.test_reference import approve
 from tests.test_review import edit_file
 from tests.test_tax import PIC, pdf_text, set_tax
 
+D = r"\d\d-\d\d-\d{4} "  # Tahap 23: kolom Tanggal di tabel voucher
+
 AC = ExtractedLine("AC Split 1 PK", Decimal(2), Decimal(1000000), Decimal(2000000))
 PASANG = ExtractedLine("Jasa pemasangan AC", Decimal(1), Decimal(500000), Decimal(500000))
 PPN = ExtractedLine("PPN 11%", None, None, Decimal(275000))
@@ -114,9 +116,10 @@ def test_multi_select_lines_and_several_pph_types(extractor):
         ("PPH23", "800000", "16000"), ("PPH4_2", "1000000", "100000")]
     text = voucher_text(doc_id)
     # Potongan per jenis tepat di bawah barang terakhir yang dipotong jenis itu
-    assert re.search(r"3 Jasa servis berkala .*? 4 Potongan PPh 23 \(Rp ?800\.000 x 2%\) "
-                     r"Jasa pemasangan AC, Jasa servis berkala \(Rp ?16\.000\) 5 Sewa ruang gudang", text)
-    assert re.search(r"6 Potongan PPh 4 ayat 2 \(final\) \(Rp ?1\.000\.000 x 10%\) Sewa ruang gudang", text)
+    # Tahap 23: kolom Tanggal dan Qty (D = tanggal)
+    assert re.search(rf"3 {D}Jasa servis berkala .*? 4 {D}Potongan PPh 23 \(Rp ?800\.000 x 2%\) "
+                     r"Jasa pemasangan AC, Jasa servis 1 \(Rp ?16\.000\) berkala 5 \S+ Sewa ruang gudang", text)  # uraian dibungkus
+    assert re.search(rf"6 {D}Potongan PPh 4 ayat 2 \(final\) \(Rp ?1\.000\.000 x 10%\) Sewa ruang gudang", text)
     assert re.search(r"TOTAL DIBAYARKAN Rp ?3\.684\.000", text)
 
 
@@ -156,10 +159,10 @@ def test_ppn_line_is_printed_as_an_ordinary_row(extractor):
     doc_id = draft_id(extractor)
     per_line(doc_id, {1: "PPH23"})
     text = voucher_text(doc_id)
-    assert re.search(r"1 AC Split 1 PK \(2 x Rp ?1\.000\.000\) Rp ?2\.000\.000 "
-                     r"2 Jasa pemasangan AC \(1 x Rp ?500\.000\) Rp ?500\.000 "
-                     r"3 Potongan PPh 23 \(Rp ?500\.000 x 2%\) Jasa pemasangan AC \(Rp ?10\.000\) "
-                     r"4 PPN 11% Rp ?275\.000", text)
+    assert re.search(rf"1 {D}AC Split 1 PK \(2 x Rp ?1\.000\.000\) 2 Rp ?2\.000\.000 "
+                     rf"2 {D}Jasa pemasangan AC \(1 x Rp ?500\.000\) 1 Rp ?500\.000 "
+                     rf"3 {D}Potongan PPh 23 \(Rp ?500\.000 x 2%\) Jasa pemasangan AC 1 \(Rp ?10\.000\) "
+                     rf"4 {D}PPN 11% 1 Rp ?275\.000", text)
     assert "termasuk PPN" not in text
     assert re.search(r"TOTAL DIBAYARKAN Rp ?2\.765\.000", text)
 
@@ -184,7 +187,7 @@ def test_pph_added_to_the_total_is_borne_by_the_company(extractor):
     assert (Decimal(summary["tax_total"]), Decimal(summary["added_total"]), Decimal(summary["net"])) == (0, 10000, 2785000)
     assert summary["lines"][0]["method"] == "add"
     text = voucher_text(doc_id)
-    assert re.search(r"3 PPh 23 ditanggung perusahaan \(Rp ?500\.000 x 2%\) Jasa pemasangan AC Rp ?10\.000", text)
+    assert re.search(rf"3 {D}PPh 23 ditanggung perusahaan \(Rp ?500\.000 x 2%\) Jasa pemasangan AC 1 Rp ?10\.000", text)
     assert "(Rp 10.000)" not in text
     assert re.search(r"TOTAL DIBAYARKAN Rp ?2\.785\.000", text)
     row = next(r for r in api(PIC).get("/vouchers").json() if r["document_id"] == doc_id)

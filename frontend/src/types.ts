@@ -68,8 +68,10 @@ export interface DocumentSummary {
   include_account?: boolean;
   /** Otomatis terapkan saran pajak AI/aturan ke setiap invoice. */
   auto_tax?: boolean;
-  /** Cara hitung PPh untuk seluruh voucher (Tahap 21). */
+  /** Cara hitung Pajak untuk seluruh voucher (Tahap 21). */
   pph_method?: TaxMethod;
+  /** Tahap 23: Peruntukan di kop voucher. */
+  purpose?: string | null;
 }
 
 export type ExtractionMode = "TOTAL_ONLY" | "ITEMIZED";
@@ -180,6 +182,8 @@ export interface TaxSummary {
 export interface VoucherTableRow {
   key: string | null; keys: string[]; text: string; default_text?: string | null; amount: string | null;
   cut: boolean; source: string; tax: boolean; note: boolean; merged?: boolean; extra?: boolean;
+  /** Tahap 23: catatan alasan biaya tanpa lampiran (untuk reviewer), tanggal (yyyy-mm-dd) dan qty kolom voucher. */
+  reason?: string | null; day?: string | null; qty?: string | null;
   /** Baris bawaan penyusun (untuk gabung/pisah di layar). */
   parts?: { key: string; text: string; amount: string | null; source: string }[];
 }

@@ -36,8 +36,11 @@ def test_long_description_is_wrapped_not_truncated():
 def test_many_lines_continue_on_next_page_with_total():
     reader = _render([_line(n, LONG) for n in range(1, 31)])
     assert len(reader.pages) >= 2
-    last = reader.pages[-1].extract_text()
-    assert "TOTAL DIBAYARKAN" in last and "BATAS OTORISASI" not in last  # dihapus atas permintaan owner
+    # Tahap 23: kop lebih tinggi, jadi kotak tanda tangan bisa pindah ke halaman sendiri; total ada di halaman
+    # terakhir tabel
+    pages = [p.extract_text() for p in reader.pages]
+    last = next(t for t in reversed(pages) if "TOTAL DIBAYARKAN" in t)
+    assert pages.index(last) > 0 and all("BATAS OTORISASI" not in t for t in pages)  # dihapus atas permintaan owner
     assert "Uraian" in last  # header tabel diulang di halaman lanjutan
 
 
@@ -63,7 +66,8 @@ def test_header_and_rows_follow_owner_feedback():
     assert "PT Klien Alpha" in text and "Back Office as A Service" not in text  # tanpa logo: nama klien di kop
     for gone in ("REQ-20261014-E321B5", "Request ID", "Blue 'n Bake", "INV/2026/0030", "Tgl. Invoice", "7770857591"):
         assert gone not in text
-    assert "Tgl. Voucher" in text and "VOUCHER PENGELUARAN VCH/2026/10/0002" in text
+    # Tahap 23: kop seperti contoh voucher klien (Nomor, Nama, Tanggal, Nominal)
+    assert "VOUCHER PENGELUARAN" in text and "Nomor VCH/2026/10/0002" in text and "Nominal Rp 190.000" in text
 
 
 def test_client_logo_replaces_name_in_header():
