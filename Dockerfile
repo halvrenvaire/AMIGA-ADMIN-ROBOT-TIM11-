@@ -1,5 +1,5 @@
 # AMIGA Robot Admin dalam satu image: dashboard (frontend/dist) + API (uvicorn app.serve:app) di port 3000.
-# Dipakai docker-compose.yml. Panduan: docs/panduan_docker.md
+# Dipakai docker-compose.yml. Panduan: docs/catatan-instalasi-untuk-amiga/05-docker.md
 
 # --- 1. Build frontend ---------------------------------------------------------
 FROM node:22-alpine AS frontend

@@ -1091,7 +1091,7 @@ function DraftEditor({ doc, pos, onPos, tab, onTab, onChange, onNotice, panels, 
         <Anchor id="pratinjau"><VoucherPreview doc={doc} stale={dirty || rowsDirty} /></Anchor>
       </>
     ),
-    lampiran: <AttachmentsEditor doc={doc} editable={!busy} activePos={file.position} simulate={<SimulationButton docId={doc.id} disabled={busy || dirty} />} />,
+    lampiran: <AttachmentsEditor doc={doc} editable={!busy} activePos={file.position} simulate={<SimulationButton docId={doc.id} disabled={busy || dirty} editable />} />,
     opsi: panels.opsi,
     info: panels.info,
   };
@@ -1118,7 +1118,7 @@ function DraftEditor({ doc, pos, onPos, tab, onTab, onChange, onNotice, panels, 
         <button className={`btn${dataDirty ? " primary" : ""}`} disabled={busy || !dataDirty} onClick={save} title="Ctrl+S" data-tour="save">
           <Save /> Simpan bukti {file.position} <kbd>Ctrl+S</kbd>
         </button>
-        <SimulationButton docId={doc.id} disabled={busy || dirty} />
+        <SimulationButton docId={doc.id} disabled={busy || dirty} editable />
         <button className={`btn${dataDirty ? "" : " primary"}`} onClick={submit} data-tour="submit"
                 disabled={busy || dirty || blocking.length > 0 || noTax.length > 0 || noDesc.length > 0 || blockingGaps.length > 0}
                 title={submitBlock}>
@@ -1236,19 +1236,77 @@ function FileReadOnly({ doc, file, onChange }: { doc: DocumentDetail; file: DocF
   );
 }
 
+/** Tata letak voucher dari server (Tahap 26). */
+interface VoucherLayout {
+  font_pt: number; auto: boolean; pages: number; signature_with_total: boolean; carried: number; saved_font_pt: number | null;
+}
+const FONT_MIN = 7.5;
+const FONT_MAX = 11;
+const pt = (n: number) => n.toLocaleString("id-ID", { maximumFractionDigits: 1 });
+
 /** Simulasi Voucher Pengeluaran (bertanda SIMULASI, lengkap dengan lampiran) sebelum disetujui.
- *  Bisa dibesarkan ke layar penuh, dibuka di tab baru, atau diunduh. */
-function SimulationButton({ docId, disabled }: { docId: string; disabled?: boolean }) {
+ *  Bisa dibesarkan ke layar penuh, dibuka di tab baru, atau diunduh. Tahap 26: ukuran huruf tabel (Otomatis atau
+ *  7,5–11 pt) dengan penanda apakah kotak tanda tangan satu halaman dengan TOTAL; PIC menyimpannya untuk voucher ini. */
+function SimulationButton({ docId, disabled, editable = false }: { docId: string; disabled?: boolean; editable?: boolean }) {
   const [open, setOpen] = useState<number | null>(null);
   const [full, setFull] = useState(false);
   const [busy, setBusy] = useState(false);
-  const path = `/documents/${docId}/voucher-preview?t=${open}`;
+  // null = belum dimuat; "auto" = Otomatis; angka = ukuran manual
+  const [font, setFont] = useState<"auto" | number | null>(null);
+  const [layout, setLayout] = useState<VoucherLayout | null>(null);
+  const [adjusted, setAdjusted] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const param = font === null ? undefined : font === "auto" ? "auto" : String(font);
+  // Saat mengatur huruf, pratinjau hanya halaman voucher supaya cepat (U26.3); lampiran tetap ada saat diunduh
+  const query = `${param ? `font=${param}&` : ""}${adjusted ? "attachments=false&" : ""}t=${open}`;
+  const path = `/documents/${docId}/voucher-preview?${query}`;
+  const downloadPath = `/documents/${docId}/voucher-preview?${param ? `font=${param}&` : ""}t=${open}`;
+  const saved = layout?.saved_font_pt ?? null;
+  const dirty = font !== null && (font === "auto" ? saved !== null : font !== saved);
+
+  // Muat pilihan tersimpan saat dialog dibuka
+  useEffect(() => {
+    if (!open) return;
+    setFont(null); setLayout(null); setAdjusted(false); setError(null);
+    api.get<VoucherLayout>(`/documents/${docId}/voucher-layout`)
+      .then((l) => { setLayout(l); setFont(l.saved_font_pt ?? "auto"); })
+      .catch(() => setFont("auto"));  // pesan kesalahan tampil dari pratinjau PDF
+  }, [open, docId]);
+
+  // Penanda dihitung ulang 400 ms setelah angka berhenti berubah
+  useEffect(() => {
+    if (!open || !adjusted || !param) return;
+    const timer = setTimeout(() => {
+      api.get<VoucherLayout>(`/documents/${docId}/voucher-layout`, { font: param })
+        .then((l) => { setLayout(l); setError(null); })
+        .catch((e: Error) => setError(e.message));
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [param, adjusted, open, docId]);
+
+  function choose(next: "auto" | number) {
+    setFont(next === "auto" ? "auto" : Math.min(FONT_MAX, Math.max(FONT_MIN, Math.round(next * 2) / 2)));
+    setAdjusted(true);
+  }
+
+  async function save() {
+    setSaving(true);
+    try {
+      const l = await api.put<VoucherLayout>(`/documents/${docId}/voucher-font`, { font_pt: font === "auto" ? null : font });
+      setLayout(l); setError(null);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  }
 
   async function openInTab(download: boolean) {
     const win = download ? null : window.open("", "_blank");  // dibuka saat diklik supaya tidak diblokir browser
     setBusy(true);
     try {
-      const url = URL.createObjectURL(await api.blob(path));
+      const url = URL.createObjectURL(await api.blob(downloadPath));
       if (download) {
         Object.assign(document.createElement("a"), { href: url, download: "simulasi-voucher.pdf" }).click();
       } else if (win) win.location.href = url;
@@ -1260,6 +1318,7 @@ function SimulationButton({ docId, disabled }: { docId: string; disabled?: boole
     }
   }
 
+  const current = font === "auto" ? layout?.font_pt ?? 9 : font ?? 9;
   return (
     <>
       <button className="btn" disabled={disabled} data-tour="simulate" onClick={() => { setFull(false); setOpen(Date.now()); }}><Eye /> Lihat simulasi voucher</button>
@@ -1275,8 +1334,44 @@ function SimulationButton({ docId, disabled }: { docId: string; disabled?: boole
               <button className="btn sm" disabled={busy} onClick={() => openInTab(true)}><Download /> Unduh PDF</button>
             </div>
           </div>
+          <div className="sim-font" data-tour="voucher-font">
+            <span className="sim-font-label">Ukuran huruf tabel</span>
+            {editable ? (
+              <>
+                <button className={`btn sm ${font === "auto" ? "primary" : ""}`} aria-pressed={font === "auto"}
+                  disabled={font === null} onClick={() => choose("auto")}>Otomatis</button>
+                <span className="sim-font-step">
+                  <button className="btn sm" aria-label="Perkecil huruf" disabled={font === null || current <= FONT_MIN}
+                    onClick={() => choose(current - 0.5)}>−</button>
+                  <input className="input" aria-label="Ukuran huruf tabel (pt)" type="number" min={FONT_MIN} max={FONT_MAX} step={0.5}
+                    value={font === null ? "" : current} disabled={font === null}
+                    onChange={(e) => { const v = Number(e.target.value); if (v >= FONT_MIN && v <= FONT_MAX) choose(v); }} />
+                  <button className="btn sm" aria-label="Perbesar huruf" disabled={font === null || current >= FONT_MAX}
+                    onClick={() => choose(current + 0.5)}>+</button>
+                  <span className="muted">pt</span>
+                </span>
+              </>
+            ) : (
+              <b>{saved == null ? "Otomatis" : `${pt(saved)} pt`}</b>
+            )}
+            {layout && (
+              <span className={`sim-font-badge ${layout.signature_with_total ? "ok" : "warn"}`}>
+                {layout.signature_with_total ? <CheckCircle2 /> : <Ban />}
+                {layout.signature_with_total ? "Tanda tangan satu halaman dengan total" : "Tanda tangan terpisah dari total"}
+                {layout.auto && ` · ${pt(layout.font_pt)} pt`}
+                {layout.carried > 0 && ` · ${layout.carried} baris terakhir ikut pindah`}
+              </span>
+            )}
+            {layout && <span className="muted">Voucher {layout.pages} halaman{adjusted ? " · pratinjau tanpa lampiran" : ""}</span>}
+            {editable && (
+              <button className="btn sm primary sim-font-save" disabled={!dirty || saving} onClick={save}>
+                <Save /> {dirty ? "Simpan untuk voucher ini" : "Tersimpan"}
+              </button>
+            )}
+          </div>
+          {error && <Alert>{error}</Alert>}
           <div className="sim-body">
-            <PdfFrame path={path} title="Simulasi voucher" />
+            {font !== null && <PdfFrame path={path} title="Simulasi voucher" />}
           </div>
         </Modal>
       )}

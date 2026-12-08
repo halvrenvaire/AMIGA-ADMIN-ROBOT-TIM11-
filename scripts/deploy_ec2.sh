@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Deploy AMIGA Robot Admin ke EC2 (Amazon Linux 2023), AI lewat Amazon Bedrock. Panduan lengkap: docs/ec2_deployment_guide.md
+# Deploy AMIGA Robot Admin ke EC2 (Amazon Linux 2023), AI lewat Amazon Bedrock. Panduan lengkap: docs/catatan-instalasi-untuk-amiga/07-alternatif-ec2-bedrock.md
 # Server klien tanpa AWS (cara utama sejak Tahap 25): scripts/deploy_vps.sh
 #
 # Jalankan dari terminal Session Manager, sebagai ec2-user, di root repo hasil git clone:
@@ -128,7 +128,7 @@ STORAGE_BACKEND=local
 LOCAL_STORAGE_DIR=../storage
 
 # AWS: kredensial dari IAM role server (JANGAN isi access key di sini). Server EC2 memakai Bedrock;
-# penyedia bawaan aplikasi sejak Tahap 25 adalah OpenAI (lihat docs/vps_deployment_guide.md)
+# penyedia bawaan aplikasi sejak Tahap 25 adalah OpenAI (lihat docs/catatan-instalasi-untuk-amiga/01-pasang-di-vps.md)
 AI_PROVIDER=bedrock
 AWS_REGION=us-east-1
 AWS_BUCKET=
@@ -266,7 +266,7 @@ assert b.generate("Jawab satu kata.", [{"role": "user", "content": "halo"}], max
 print(f"    LLM {settings.llm_model} di {settings.llm_region}, embedding {settings.embed_model} di {settings.embed_region}")
 PY
 then ok "Bedrock bisa dipanggil"
-else warn "Bedrock GAGAL dipanggil. Aplikasi tetap jalan tanpa AI. Cek IAM role dan model access (docs/ec2_deployment_guide.md bagian 2C), atau set AI_EXTRACTION_ENABLED=false."
+else warn "Bedrock GAGAL dipanggil. Aplikasi tetap jalan tanpa AI. Cek IAM role dan model access (docs/catatan-instalasi-untuk-amiga/07-alternatif-ec2-bedrock.md bagian 2C), atau set AI_EXTRACTION_ENABLED=false."
 fi
 
 # --- 7. Frontend -------------------------------------------------------------

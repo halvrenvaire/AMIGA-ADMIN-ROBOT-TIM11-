@@ -101,7 +101,7 @@ SOP ini mengatur cara mengubah invoice vendor (PDF) menjadi voucher pembayaran r
 2. Isi **uraian transaksi** tiap bukti (dicetak sebagai satu baris voucher).
 3. Periksa **pajak** tiap bukti. PPN tercetak di invoice dipakai apa adanya (total invoice sudah termasuk PPN). Potongan PPh dipilih PIC; AI hanya menyarankan.
 4. **Batasan DPP PPh 23 untuk invoice jasa:** bila invoice memisahkan **imbalan jasa** vendor (mis. *Management Fee & Development*) dari **penggantian biaya** (gaji/Basic Fee, BPJS, lembur driver), PPh 23 dipotong **hanya dari imbalan jasa**, yaitu bagian tagihan yang dikenai PPN. Contoh invoice DSS: total Rp 8.933.846, imbalan jasa Rp 2.304.696, PPh 23 2% = Rp 46.094. Bila sistem menampilkan peringatan imbalan jasa tidak cocok dengan PPN, isi DPP sendiri sesuai invoice.
-5. Lihat **simulasi voucher**, lalu klik **Ajukan untuk Direview**.
+5. Lihat **simulasi voucher**, lalu klik **Ajukan untuk Direview**. Di simulasi, ukuran huruf tabel voucher bisa diatur (**Otomatis** atau 7,5–11 pt) supaya kotak tanda tangan berada satu halaman dengan total; klik **Simpan untuk voucher ini** agar voucher resmi memakai ukuran yang sama.
 
 **Lewat bot Telegram (alternatif):**
 

@@ -3,7 +3,7 @@
 #   cp backend/.env.example backend/.env  # isi JWT_SECRET, OPENAI_API_KEY, CORS_ORIGINS, FRONTEND_URL, ...
 #   docker compose up -d --build                       # tanpa bot
 #   docker compose --profile telegram up -d --build    # dengan bot Telegram
-# Panduan dan perbandingan dengan scripts/deploy_vps.sh: docs/panduan_docker.md
+# Panduan dan perbandingan dengan scripts/deploy_vps.sh: docs/catatan-instalasi-untuk-amiga/05-docker.md
 
 x-app: &app
   build: .

@@ -162,6 +162,35 @@ def test_connection_error_becomes_ai_error():
         client.embed("x")
 
 
+def test_after_connection_error_calls_fail_fast_then_retry(monkeypatch):
+    calls = []
+
+    def handler(request):
+        calls.append(request.url.path)
+        raise httpx2.ConnectError("diblokir firewall")
+    client = OpenAIClient(http_client=httpx2.Client(transport=httpx2.MockTransport(handler)))
+    with pytest.raises(AIError):
+        client.read_pdf_usage("s", b"%PDF-", "x", 10)
+    # Panggilan berikutnya tidak menunggu jaringan lagi selama jeda
+    with pytest.raises(AIError, match="tidak terjangkau"):
+        client.read_pdf_usage("s", b"%PDF-", "x", 10)
+    with pytest.raises(AIError, match="tidak terjangkau"):
+        client.embed("x")
+    assert len(calls) == 1
+    # Setelah jeda lewat, dicoba lagi
+    client._unreachable_until = 0
+    with pytest.raises(AIError, match="firewall"):
+        client.embed("x")
+    assert len(calls) == 2
+
+
+def test_api_error_other_than_network_does_not_pause():
+    client = make_client(httpx2.Response(429, json={"error": {"message": "x"}}), chat_reply("ok"))
+    with pytest.raises(AIError, match="kuota"):
+        client.generate("s", [{"role": "user", "content": "x"}])
+    assert client.generate("s", [{"role": "user", "content": "x"}]) == "ok"
+
+
 def test_empty_answer_is_ai_error():
     client = make_client(chat_reply(""))
     with pytest.raises(AIError, match="kosong"):

@@ -16,7 +16,7 @@ Penyedia dipilih dengan `AI_PROVIDER`: `openai` (bawaan) atau `bedrock` (alterna
 ## 2. Cara mengganti
 
 1. Ubah baris yang diperlukan di `backend/.env` (`sudo -u amiga nano /opt/amiga/backend/.env`, atau `backend/.env` untuk Docker).
-2. **Izinkan model baru di project OpenAI** bila daftar model dibatasi ([panduan_kunci_openai.md](panduan_kunci_openai.md) langkah 5).
+2. **Izinkan model baru di project OpenAI** bila daftar model dibatasi ([02-kunci-openai.md](02-kunci-openai.md) langkah 5).
 3. Restart: `sudo systemctl restart amiga-web` (Docker: `docker compose up -d`).
 4. Cek: `curl -s http://127.0.0.1:3000/api/health` menyebut model baru (`llm_model`, `reader_model`, `embed_model`), lalu unggah satu invoice uji dan lihat hasilnya.
 5. Lihat **Dasbor → kartu "Estimasi biaya AI"**: baris *Model* menyebut model baru. Bila muncul "Harga model ... belum diketahui", isi harga (bagian 4).
@@ -34,7 +34,7 @@ Baris yang dikosongkan kembali ke bawaan aplikasi, jadi cara paling aman untuk "
 | Model lebih teliti tanpa ganti model | `OPENAI_REASONING_EFFORT=low` (lebih lambat dan lebih banyak token) |
 | Azure OpenAI | `OPENAI_BASE_URL=https://<resource>.openai.azure.com/openai/v1`, `OPENAI_API_KEY=<kunci Azure>`, `LLM_MODEL=<nama deployment>`, `EMBED_MODEL=<nama deployment embedding>` |
 | Gateway/server kompatibel OpenAI | `OPENAI_BASE_URL=https://gateway.kantor/v1`, `OPENAI_REASONING_EFFORT=` (kosong) |
-| Amazon Bedrock (server EC2) | `AI_PROVIDER=bedrock`, baris model kosong (Nova Lite + Titan V2), `LLM_REGION`, `EMBED_REGION`; kredensial dari IAM role ([ec2_deployment_guide.md](ec2_deployment_guide.md)) |
+| Amazon Bedrock (server EC2) | `AI_PROVIDER=bedrock`, baris model kosong (Nova Lite + Titan V2), `LLM_REGION`, `EMBED_REGION`; kredensial dari IAM role ([07-alternatif-ec2-bedrock.md](07-alternatif-ec2-bedrock.md)) |
 
 Harga per 1 juta token (masuk / keluar) saat panduan ini ditulis (8 Des 2026): `gpt-6-luna` $0,10 / $0,50 · `gpt-5.4-nano` $0,20 / $1,25 · `gpt-5.4-mini` $0,75 / $4,50 · Nova Lite $0,06 / $0,24. Cek harga terbaru di https://platform.openai.com/docs/pricing.
 

@@ -6,6 +6,7 @@ yang ditolak model atau server kompatibel OpenAI dibuang atau diganti lalu dicob
 import base64
 import logging
 import re
+import time
 
 import openai
 
@@ -18,6 +19,9 @@ log = logging.getLogger(__name__)
 _OPTIONAL_PARAMS = {"temperature": None, "top_p": None, "reasoning_effort": None,
                     "max_completion_tokens": "max_tokens"}
 _MAX_ADJUSTMENTS = 4
+# Setelah API tidak terjangkau (jaringan/firewall), panggilan berikutnya langsung gagal selama jeda ini, supaya
+# unggahan jatuh ke isi manual dalam hitungan detik, bukan menunggu retry di setiap panggilan
+UNREACHABLE_PAUSE_SECONDS = 60
 
 
 def _rejected_param(error: openai.BadRequestError, sent: dict) -> str | None:
@@ -61,11 +65,20 @@ class OpenAIClient:
             )
         # Parameter yang sudah terbukti ditolak model tertentu; tidak dikirim lagi selama server menyala
         self._dropped: dict[str, set[str]] = {}
+        self._unreachable_until = 0.0
 
     def _require(self):
         if self.client is None:
             raise AIError("OPENAI_API_KEY belum diisi di backend/.env")
+        if time.monotonic() < self._unreachable_until:
+            raise AIError("API OpenAI tidak terjangkau beberapa saat lalu (firewall/proxy/jaringan); dicoba lagi "
+                          f"otomatis setelah {UNREACHABLE_PAUSE_SECONDS} detik")
         return self.client
+
+    def _failed(self, error: Exception, what: str) -> AIError:
+        if isinstance(error, (openai.APIConnectionError, openai.APITimeoutError)):
+            self._unreachable_until = time.monotonic() + UNREACHABLE_PAUSE_SECONDS
+        return _wrap(error, what)
 
     def _chat(self, model: str, messages: list[dict], max_tokens: int, temperature: float | None, what: str):
         client = self._require()
@@ -94,7 +107,7 @@ class OpenAIClient:
                 dropped.add(name)
                 log.warning("Model %s menolak parameter %s; dicoba lagi tanpa parameter itu", model, name)
             except openai.OpenAIError as e:
-                raise _wrap(e, what) from e
+                raise self._failed(e, what) from e
         raise AIError(f"{what} gagal: model {model} menolak terlalu banyak parameter")
 
     @staticmethod
@@ -123,7 +136,7 @@ class OpenAIClient:
                 log.warning("Model embedding %s tidak menerima dimensions; memakai panjang bawaan model", model)
                 response = client.embeddings.create(model=model, input=text)
         except openai.OpenAIError as e:
-            raise _wrap(e, "Embedding") from e
+            raise self._failed(e, "Embedding") from e
         return list(response.data[0].embedding)
 
     def generate(self, system_prompt: str, messages: list[dict], max_tokens: int = 512,

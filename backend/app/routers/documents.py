@@ -27,6 +27,7 @@ from app.schemas.schemas import (
     CancellationOut, ClientRef, DocumentDetail, DocumentFileOut, DocumentSummary, ExtractionOut, FileDataUpdate,
     AcknowledgeRequest, FileAdd, FilePagesUpdate, FixRequest, IssueItem, OptionsUpdate, ReasonRequest, SignatureIn, SignersUpdate, TaxChoice,
     TaxSummaryOut, VoucherOut, VoucherRowsUpdate, AttachmentUpdate, PphMethodUpdate, AttachmentSettingsUpdate,
+    VoucherFontUpdate, VoucherLayoutOut,
 )
 from app.services import (
     audit_service, file_conversion, invoice_split, signature_service, signer_service, storage, tax_service, voucher_attachments,
@@ -76,6 +77,8 @@ def _summary(doc: Document, names: dict[uuid.UUID, str]) -> dict:
         auto_tax=bool(getattr(doc, "auto_tax", True)),
         pph_method=doc.pph_method or tax_service.DEDUCT,
         purpose=doc.purpose,
+        voucher_font_pt=float(doc.voucher_font_pt) if doc.voucher_font_pt is not None else None,
+        voucher_pages=doc.voucher_pages,
     )
 
 
@@ -1208,21 +1211,85 @@ def acknowledge_warning(document_id: uuid.UUID, body: AcknowledgeRequest, user: 
     return _detail(db, doc)
 
 
+def _font_choice(doc: Document, font: str | None) -> float | None:
+    """`font` dari pratinjau: kosong = pilihan tersimpan, "auto" = Otomatis, angka = ukuran sementara."""
+    if font is None or font == "":
+        return float(doc.voucher_font_pt) if doc.voucher_font_pt is not None else None
+    if font.strip().lower() == "auto":
+        return None
+    try:
+        return voucher_service.check_font_pt(font)
+    except ValueError as e:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(e))
+
+
+def _render_preview(db: Session, user: User, doc: Document, font_pt: float | None):
+    if doc.extraction is None or doc.status in (DocStatus.CANCELLED, DocStatus.QUEUED, DocStatus.PROCESSING):
+        raise HTTPException(status.HTTP_409_CONFLICT, "Simulasi tersedia setelah AI selesai membaca invoice.")
+    signers = doc.signers or []
+    signatures = [img if s.get("kind") == "PENGAJU" and s.get("signature") is True else None
+                  for s, img in zip(signers, signature_service.for_signers(db, signers, doc))]
+    return voucher_service.layout_voucher(doc, "SIMULASI", user, datetime.now(timezone.utc), signatures,
+                                          simulation=True, submitter=voucher_service.submitter_name(doc, db),
+                                          font_pt=font_pt)
+
+
+def _layout_out(doc: Document, layout) -> VoucherLayoutOut:
+    return VoucherLayoutOut(font_pt=layout.font_pt, auto=layout.auto, pages=layout.pages,
+                            signature_with_total=layout.signature_with_total, carried=layout.carried,
+                            saved_font_pt=float(doc.voucher_font_pt) if doc.voucher_font_pt is not None else None)
+
+
+def _remember_pages(db: Session, doc: Document, layout, font: str | None) -> None:
+    """Jumlah halaman dari pilihan tersimpan dicatat untuk penanda di daftar (U26.2); pratinjau angka sementara
+    tidak dicatat."""
+    if font in (None, "") and doc.voucher_pages != layout.pages:
+        doc.voucher_pages = layout.pages
+        db.commit()
+
+
+@router.get("/{document_id}/voucher-layout", response_model=VoucherLayoutOut)
+def voucher_layout(document_id: uuid.UUID, font: str | None = None, user: User = Depends(get_current_user),
+                   db: Session = Depends(get_db)):
+    """Tata letak voucher (Tahap 26) tanpa PDF: ukuran huruf terpakai, jumlah halaman, dan apakah kotak tanda
+    tangan satu halaman dengan TOTAL. `font`: kosong = pilihan tersimpan, "auto", atau angka 7,5-11."""
+    doc = _get_document(db, user, document_id)
+    _, layout = _render_preview(db, user, doc, _font_choice(doc, font))
+    _remember_pages(db, doc, layout, font)
+    return _layout_out(doc, layout)
+
+
+@router.put("/{document_id}/voucher-font", response_model=VoucherLayoutOut)
+def set_voucher_font(document_id: uuid.UUID, body: VoucherFontUpdate, user: User = Depends(uploader_roles),
+                     db: Session = Depends(get_db)):
+    """Simpan ukuran huruf tabel voucher untuk pengajuan ini (Tahap 26): null = Otomatis, atau 7,5-11 pt. Hanya
+    PIC/Intake Support selama Draf atau Ada kendala; voucher resmi memakai pilihan ini."""
+    doc = _attachments_editable(db, user, document_id)
+    try:
+        font_pt = voucher_service.check_font_pt(body.font_pt)
+    except ValueError as e:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(e))
+    old = float(doc.voucher_font_pt) if doc.voucher_font_pt is not None else None
+    if font_pt != old:
+        doc.voucher_font_pt = Decimal(str(font_pt)) if font_pt is not None else None
+        label = lambda v: "Otomatis" if v is None else f"{v:g} pt"  # noqa: E731
+        audit_service.record(db, user, "FIXED_BY_PIC", document_id=doc.id, client_id=doc.client_id,
+                             field="Ukuran huruf tabel voucher", old_value=label(old), new_value=label(font_pt))
+    _, layout = _render_preview(db, user, doc, font_pt)
+    doc.voucher_pages = layout.pages
+    db.commit()
+    return _layout_out(doc, layout)
+
+
 @router.get("/{document_id}/voucher-preview", response_class=Response)
-def voucher_preview(document_id: uuid.UUID, attachments: bool = True, user: User = Depends(get_current_user),
-                    db: Session = Depends(get_db)):
+def voucher_preview(document_id: uuid.UUID, attachments: bool = True, font: str | None = None,
+                    user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """Simulasi Voucher Pengeluaran sebelum disetujui: bertanda SIMULASI, tanpa nomor voucher, lengkap dengan lampiran
     bukti (`attachments=false`: halaman voucher saja, untuk pratinjau cepat). Tanda tangan "Diajukan oleh" yang
     tersimpan di pengajuan ikut tampil; tanda tangan pemberi persetujuan baru dibubuhkan saat voucher terbit."""
     doc = _get_document(db, user, document_id)
-    if doc.extraction is None or doc.status in (DocStatus.CANCELLED, DocStatus.QUEUED, DocStatus.PROCESSING):
-        raise HTTPException(status.HTTP_409_CONFLICT, "Simulasi tersedia setelah AI selesai membaca invoice.")
-    now = datetime.now(timezone.utc)
-    signers = doc.signers or []
-    signatures = [img if s.get("kind") == "PENGAJU" and s.get("signature") is True else None
-                  for s, img in zip(signers, signature_service.for_signers(db, signers, doc))]
-    pdf = voucher_service.render_voucher(doc, "SIMULASI", user, now, signatures, simulation=True,
-                                         submitter=voucher_service.submitter_name(doc, db))
+    pdf, layout = _render_preview(db, user, doc, _font_choice(doc, font))
+    _remember_pages(db, doc, layout, font)
     if not attachments:
         return Response(pdf, media_type="application/pdf",
                         headers={"Content-Disposition": f'inline; filename="simulasi-{doc.request_id}.pdf"'})

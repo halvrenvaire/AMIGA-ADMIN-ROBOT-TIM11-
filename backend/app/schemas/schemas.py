@@ -276,6 +276,9 @@ class DocumentSummary(BaseModel):
     auto_tax: bool = True  # otomatis terapkan saran pajak per invoice
     pph_method: Literal["deduct", "add"] = "deduct"  # Tahap 21: cara hitung PPh untuk seluruh voucher
     purpose: str | None = None  # Tahap 23: Peruntukan di kop voucher
+    # Tahap 26: ukuran huruf tabel voucher (None = Otomatis) dan jumlah halaman voucher dari simulasi terakhir
+    voucher_font_pt: float | None = None
+    voucher_pages: int | None = None
 
 
 class IssueItem(BaseModel):
@@ -458,6 +461,20 @@ class AttachmentSettingsUpdate(BaseModel):
     """Lampiran seluruh voucher (Tahap 21). per_page 0 = saran sistem; dedupe = halaman sama dilampirkan sekali."""
     per_page: Literal[0, 1, 2, 4, 6, 8, 10] | None = None
     dedupe: bool | None = None
+
+
+class VoucherFontUpdate(BaseModel):
+    """Ukuran huruf tabel voucher (Tahap 26): None = Otomatis, atau 7,5-11 pt (dibulatkan ke 0,5)."""
+    font_pt: float | None = None
+
+
+class VoucherLayoutOut(BaseModel):
+    font_pt: float  # ukuran yang benar-benar dipakai (Otomatis bisa menurunkannya)
+    auto: bool
+    pages: int  # halaman voucher tanpa lampiran
+    signature_with_total: bool
+    carried: int  # baris terakhir yang ikut pindah bersama TOTAL dan kotak tanda tangan
+    saved_font_pt: float | None  # pilihan tersimpan untuk pengajuan ini
 
 
 class VoucherRowsUpdate(BaseModel):

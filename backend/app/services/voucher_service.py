@@ -4,6 +4,7 @@ Kop memakai logo klien yang mengajukan. Teks batas otorisasi (FR-5.2) tidak lagi
 owner (19 Okt 2026).
 """
 import io
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from decimal import Decimal
 from zoneinfo import ZoneInfo
@@ -106,13 +107,101 @@ def _money(value: Decimal | None) -> str:
     return "-" if value is None else rupiah(value)
 
 
+# Tahap 26: ukuran huruf tabel voucher. None = Otomatis; angka manual dibatasi 7,5-11 pt (kop dan kotak tetap)
+FONT_DEFAULT, FONT_MIN, FONT_MAX = 9.0, 7.5, 11.0
+CARRY_ROWS = 2  # baris terakhir yang ikut pindah bersama TOTAL dan kotak tanda tangan bila tetap tidak muat
+
+
+@dataclass(frozen=True)
+class VoucherStyle:
+    font_pt: float = FONT_DEFAULT
+    compact: bool = False  # jarak tabel-kotak dan tinggi kotak tanda tangan diringkas
+    carry: int = 0  # jumlah baris terakhir yang dipindah ke halaman baru bersama TOTAL dan kotak
+
+
+@dataclass
+class VoucherLayout:
+    """Hasil tata letak: ukuran huruf terpakai, jumlah halaman voucher (tanpa lampiran), dan apakah semua kotak
+    tanda tangan berada di halaman yang sama dengan TOTAL."""
+    font_pt: float
+    pages: int
+    signature_with_total: bool
+    auto: bool
+    carried: int = 0
+
+    def header(self) -> str:
+        return (f"font={self.font_pt:g}; pages={self.pages}; signature_with_total={int(self.signature_with_total)}; "
+                f"auto={int(self.auto)}; carried={self.carried}")
+
+
+def check_font_pt(value) -> float | None:
+    """None/kosong = Otomatis; angka dibulatkan ke 0,5 pt dan harus di rentang 7,5-11."""
+    if value in (None, ""):
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        raise ValueError("Ukuran huruf harus angka") from None
+    if not FONT_MIN <= number <= FONT_MAX:
+        raise ValueError(f"Ukuran huruf tabel harus {FONT_MIN:g}-{FONT_MAX:g} pt")
+    return round(number * 2) / 2
+
+
+def _candidates(font_pt: float | None) -> list[VoucherStyle]:
+    """Urutan percobaan. Otomatis: biasa, ringkas, huruf turun 0,5 pt sampai 7,5 pt, lalu baris terakhir ikut
+    pindah. Manual: ukuran itu saja (biasa, ringkas, lalu baris terakhir ikut pindah)."""
+    if font_pt is None:
+        fonts = [FONT_DEFAULT - 0.5 * i for i in range(int((FONT_DEFAULT - FONT_MIN) / 0.5) + 1)]
+        return ([VoucherStyle(FONT_DEFAULT), *[VoucherStyle(f, compact=True) for f in fonts]]
+                + [VoucherStyle(FONT_DEFAULT, compact=True, carry=CARRY_ROWS)])
+    return [VoucherStyle(font_pt), VoucherStyle(font_pt, compact=True),
+            VoucherStyle(font_pt, compact=True, carry=CARRY_ROWS)]
+
+
 def render_voucher(doc: Document, voucher_no: str, approver: User, approved_at: datetime,
                    signatures: list[bytes | None] | None = None, simulation: bool = False,
-                   submitter: str | None = None) -> bytes:
+                   submitter: str | None = None, font_pt: float | None = None) -> bytes:
     """`signatures`: spesimen tanda tangan elektronik per penanda tangan di `doc.signers` (urutan sama).
     `simulation`: simulasi untuk PIC sebelum dikirim ke reviewer; diberi tanda SIMULASI di setiap halaman.
-    `submitter`: nama pengaju untuk kop (Tahap 23); kosong = dari penanda tangan "Diajukan oleh"."""
-    ex = doc.extraction
+    `submitter`: nama pengaju untuk kop (Tahap 23); kosong = dari penanda tangan "Diajukan oleh".
+    `font_pt`: ukuran huruf tabel (Tahap 26); None = Otomatis."""
+    return layout_voucher(doc, voucher_no, approver, approved_at, signatures, simulation, submitter, font_pt)[0]
+
+
+def layout_voucher(doc: Document, voucher_no: str, approver: User, approved_at: datetime,
+                   signatures: list[bytes | None] | None = None, simulation: bool = False,
+                   submitter: str | None = None, font_pt: float | None = None) -> tuple[bytes, VoucherLayout]:
+    """Voucher PDF dan tata letaknya (Tahap 26). Voucher dirender di memori dengan gaya berurutan (_candidates)
+    sampai TOTAL dan semua kotak tanda tangan satu halaman, supaya kotak tidak pernah berdiri sendiri di halaman
+    baru. Bila tidak ada yang muat, gaya terakhir memindah baris terakhir bersama TOTAL dan kotak."""
+    tries = _candidates(font_pt)
+    for i, style in enumerate(tries):
+        pdf, meta = _draw(doc, voucher_no, approved_at, signatures or [], simulation, submitter, style)
+        if meta["together"] or i == len(tries) - 1:
+            layout = VoucherLayout(font_pt=style.font_pt, pages=pdf.page_no(), signature_with_total=meta["together"],
+                                   auto=font_pt is None, carried=meta["carried"])
+            _page_footer(pdf, "SIMULASI" if simulation else voucher_no)
+            if simulation:
+                _simulation_mark(pdf)
+            return bytes(pdf.output()), layout
+    raise AssertionError("tidak terjangkau")
+
+
+def _page_footer(pdf: FPDF, label: str) -> None:
+    """U26.1: "Halaman 1 dari 2 - nomor voucher" di kaki setiap halaman voucher (lampiran punya penanda sendiri)."""
+    total = pdf.page_no()
+    pdf.set_auto_page_break(False)
+    for page in range(1, total + 1):
+        pdf.page = page
+        pdf.set_xy(12, 291)
+        pdf.set_font("Helvetica", "", 7)
+        pdf.set_text_color(110, 120, 125)
+        pdf.cell(186, 3.5, _t(f"Halaman {page} dari {total} - {label}"), align="R")
+    pdf.set_text_color(15, 23, 42)
+
+
+def _draw(doc: Document, voucher_no: str, approved_at: datetime, signatures: list[bytes | None], simulation: bool,
+          submitter: str | None, style: VoucherStyle) -> tuple[FPDF, dict]:
     approved_at = approved_at.astimezone(WIB)
     pdf = FPDF(format="A4")
     pdf.set_auto_page_break(True, margin=18)
@@ -148,46 +237,22 @@ def render_voucher(doc: Document, voucher_no: str, approver: User, approved_at: 
     pdf.rect(pdf.l_margin, top, pdf.epw, pdf.get_y() - top)
     pdf.ln(5)
 
-    # Tabel fpdf2: uraian panjang dibungkus ke baris berikutnya dan tinggi baris menyesuaikan,
-    # sehingga teks tidak meluber ke kolom lain. Header diulang bila tabel berlanjut ke halaman baru.
-    pdf.set_draw_color(150, 160, 165)
-    pdf.set_fill_color(255, 255, 255)
-    pdf.set_font("Helvetica", "", 9)
-    with pdf.table(
-        cell_fill_mode=TableCellFillMode.NONE,
-        col_widths=(10, 24, 112, 12, 32),
-        text_align=("CENTER", "CENTER", "LEFT", "CENTER", "RIGHT"),
-        headings_style=FontFace(emphasis="BOLD", fill_color=(235, 245, 246)),
-        line_height=5,
-        padding=1.5,
-        v_align="MIDDLE",
-        first_row_as_headings=True,
-        repeat_headings=1,
-    ) as table:
-        header = table.row()
-        # Kolom Tanggal dan Qty mengikuti contoh voucher klien (Tahap 23)
-        for title in ("No", "Tanggal", "Uraian", "Qty", "Jumlah"):
-            header.cell(title, align="CENTER")
-        no = 0
-        for r in rows:
-            row = table.row()
-            if r["amount"] is None:  # baris keterangan dari PIC: tanpa nomor dan jumlah
-                row.cell("")
-                row.cell("")
-                row.cell(_t(r["text"]), style=FontFace(emphasis="ITALICS"))
-                row.cell("")
-                row.cell("")
-                continue
+    # Baris bernomor (keterangan PIC tanpa nomor); `carry` baris terakhir ditulis di tabel kedua pada halaman baru
+    numbered, no = [], 0
+    for r in rows:
+        if r["amount"] is not None:
             no += 1
-            row.cell(str(no))
-            row.cell(_date_text(r.get("date")))
-            row.cell(_t(r["text"]))
-            row.cell(_qty(r["qty"]) if r.get("qty") is not None else "1")
-            row.cell(f"({_money(r['amount'])})" if r["cut"] else _money(r["amount"]))
-        total = table.row(style=FontFace(emphasis="BOLD", size_pt=10))
-        total.cell("TOTAL DIBAYARKAN", colspan=4, align="RIGHT")
-        total.cell(_money(paid))
-    pdf.ln(12)
+        numbered.append((no if r["amount"] is not None else None, r))
+    carried = min(style.carry, len(numbered))
+    parts = [numbered[:len(numbered) - carried], numbered[len(numbered) - carried:]] if carried else [numbered]
+    for index, part in enumerate(parts):
+        last = index == len(parts) - 1
+        if index:
+            pdf.add_page()
+        if part or last:
+            _table(pdf, part, paid if last else None, style.font_pt)
+    total_page = pdf.page_no()
+    pdf.ln(4 if style.compact else 12)
 
     # Rekening tujuan hanya dicetak bila fitur rekening diaktifkan PIC untuk pengajuan ini (Tahap 14)
     accounts = payee_accounts(doc) if getattr(doc, "include_account", False) else []
@@ -198,15 +263,56 @@ def render_voucher(doc: Document, voucher_no: str, approver: User, approved_at: 
         for bank, number, name in accounts:
             text = " ".join(x for x in (bank, number) if x) + (f" a.n. {name}" if name else "")
             pdf.multi_cell(0, 5, _t(text), new_x="LMARGIN", new_y="NEXT")
-        pdf.ln(4)
-    pdf.ln(2)
+        pdf.ln(2 if style.compact else 4)
+    pdf.ln(0 if style.compact else 2)
 
     # Catatan tanda tangan elektronik dan kotak batas otorisasi tidak dicetak (feedback owner 19 Okt 2026);
     # pembubuhan tanda tangan tetap tercatat di jejak audit
-    _signature_blocks(pdf, doc, signatures or [], approved_at)
-    if simulation:
-        _simulation_mark(pdf)
-    return bytes(pdf.output())
+    sign_pages: list[int] = []
+    _signature_blocks(pdf, doc, signatures, approved_at, compact=style.compact, pages=sign_pages)
+    return pdf, {"together": all(p == total_page for p in sign_pages), "carried": carried}
+
+
+def _table(pdf: FPDF, part: list, paid: Decimal | None, font_pt: float) -> None:
+    """Tabel fpdf2: uraian panjang dibungkus ke baris berikutnya dan tinggi baris menyesuaikan, sehingga teks tidak
+    meluber ke kolom lain. Header diulang bila tabel berlanjut ke halaman baru. `paid` diisi = baris TOTAL dicetak."""
+    scale = font_pt / FONT_DEFAULT
+    pdf.set_draw_color(150, 160, 165)
+    pdf.set_fill_color(255, 255, 255)
+    pdf.set_font("Helvetica", "", font_pt)
+    with pdf.table(
+        cell_fill_mode=TableCellFillMode.NONE,
+        col_widths=(10, 24, 112, 12, 32),
+        text_align=("CENTER", "CENTER", "LEFT", "CENTER", "RIGHT"),
+        headings_style=FontFace(emphasis="BOLD", fill_color=(235, 245, 246)),
+        line_height=5 * scale,
+        padding=1.5 * min(1.0, scale),
+        v_align="MIDDLE",
+        first_row_as_headings=True,
+        repeat_headings=1,
+    ) as table:
+        header = table.row()
+        # Kolom Tanggal dan Qty mengikuti contoh voucher klien (Tahap 23)
+        for title in ("No", "Tanggal", "Uraian", "Qty", "Jumlah"):
+            header.cell(title, align="CENTER")
+        for no, r in part:
+            row = table.row()
+            if no is None:  # baris keterangan dari PIC: tanpa nomor dan jumlah
+                row.cell("")
+                row.cell("")
+                row.cell(_t(r["text"]), style=FontFace(emphasis="ITALICS"))
+                row.cell("")
+                row.cell("")
+                continue
+            row.cell(str(no))
+            row.cell(_date_text(r.get("date")))
+            row.cell(_t(r["text"]))
+            row.cell(_qty(r["qty"]) if r.get("qty") is not None else "1")
+            row.cell(f"({_money(r['amount'])})" if r["cut"] else _money(r["amount"]))
+        if paid is not None:
+            total = table.row(style=FontFace(emphasis="BOLD", size_pt=font_pt + 1))
+            total.cell("TOTAL DIBAYARKAN", colspan=4, align="RIGHT")
+            total.cell(_money(paid))
 
 
 def payee_accounts(doc) -> list[tuple[str | None, str | None, str | None]]:
@@ -490,6 +596,7 @@ def voucher_rows(doc) -> tuple[list[tuple[str, Decimal | None, bool]], Decimal]:
 
 
 SIGN_BLOCK_H = 46  # mm per kotak: judul, ruang tanda tangan, garis, tiga baris keterangan
+SIGN_BLOCK_H_COMPACT = 38
 SIGN_MAX_PER_ROW = 3
 BLANK = "..............................................."
 
@@ -524,7 +631,8 @@ def _box_images(doc: Document, signatures: list[bytes | None]) -> list[bytes | N
            ([img for s, img in paired if s["kind"] == "PENYETUJU"] or [None])
 
 
-def _signature_blocks(pdf: FPDF, doc: Document, signatures: list[bytes | None], signed_at: datetime) -> int:
+def _signature_blocks(pdf: FPDF, doc: Document, signatures: list[bytes | None], signed_at: datetime,
+                      compact: bool = False, pages: list[int] | None = None) -> int:
     """Kotak tanda tangan agar voucher sah. Satu baris kotak tidak pernah terbelah halaman.
     Kotak dengan spesimen elektronik berisi gambar tanda tangan; kotak lain kosong untuk tanda tangan basah.
     Mengembalikan jumlah kotak yang ditandatangani secara elektronik."""
@@ -532,8 +640,11 @@ def _signature_blocks(pdf: FPDF, doc: Document, signatures: list[bytes | None], 
     images = _box_images(doc, signatures)
     pengaju_boxes = sum(1 for s in getattr(doc, "signers", None) or [] if s["kind"] == "PENGAJU") or 1
     submitted = getattr(doc, "submitted_date", None)
-    # Tinggi kotak mengikuti jumlah baris keterangan terbanyak (profil pengaju bisa 4 baris)
-    block_h = max(SIGN_BLOCK_H, 31 + 4.6 * max(len(b[2]) for b in boxes))
+    # Tinggi kotak mengikuti jumlah baris keterangan terbanyak (profil pengaju bisa 4 baris). Ringkas (Tahap 26):
+    # ruang tanda tangan 13 mm dan baris keterangan 4,1 mm; ukuran huruf tetap
+    line_gap, line_off = (4.1, 25) if compact else (4.6, 29)
+    lines_max = max(len(b[2]) for b in boxes)
+    block_h = max(SIGN_BLOCK_H_COMPACT if compact else SIGN_BLOCK_H, line_off + 2 + line_gap * lines_max)
     signed = 0
     # 2 atau 4 kotak → 2 per baris; selain itu maks. 3 per baris
     per_row = 2 if len(boxes) in (2, 4) else min(SIGN_MAX_PER_ROW, len(boxes))
@@ -543,6 +654,8 @@ def _signature_blocks(pdf: FPDF, doc: Document, signatures: list[bytes | None], 
         if pdf.will_page_break(block_h + 4):
             pdf.add_page()
         top = pdf.get_y()
+        if pages is not None:
+            pages.append(pdf.page_no())
         for i, (title, hint, lines, optional) in enumerate(boxes[row_start:row_start + per_row]):
             x = pdf.l_margin + i * (width + gap)
             image = images[row_start + i] if row_start + i < len(images) else None
@@ -571,7 +684,7 @@ def _signature_blocks(pdf: FPDF, doc: Document, signatures: list[bytes | None], 
             pdf.cell(width - 6, 4, hint)
             pdf.set_text_color(15, 23, 42)
 
-            line_y = top + 29
+            line_y = top + line_off
             if image:
                 # Gambar menyesuaikan kotak (rasio dijaga, rata tengah) di atas garis tanda tangan
                 pdf.image(io.BytesIO(image), x=x + 5, y=top + 11.5, w=width - 10, h=line_y - top - 12.5,
@@ -582,7 +695,7 @@ def _signature_blocks(pdf: FPDF, doc: Document, signatures: list[bytes | None], 
             for n, text in enumerate(lines):
                 pdf.set_font("Helvetica", "B" if n == 0 and not text.startswith("Nama:") else "", 7.5)
                 pdf.set_x(x + 3)
-                pdf.cell(width - 6, 4.6, text[:48], new_x="LMARGIN", new_y="NEXT")
+                pdf.cell(width - 6, line_gap, text[:48], new_x="LMARGIN", new_y="NEXT")
         pdf.set_y(top + block_h + 4)
     pdf.set_draw_color(*TEAL)
     return signed
@@ -594,7 +707,10 @@ def create_voucher(db: Session, doc: Document, approver: User) -> Voucher:
     file_key = f"vouchers/{voucher_no.replace('/', '-')}.pdf"
     signers = getattr(doc, "signers", None) or []
     signatures = signature_service.for_signers(db, signers, doc)
-    pdf = render_voucher(doc, voucher_no, approver, now, signatures, submitter=submitter_name(doc, db))
+    font_pt = float(doc.voucher_font_pt) if getattr(doc, "voucher_font_pt", None) is not None else None
+    pdf, layout = layout_voucher(doc, voucher_no, approver, now, signatures, submitter=submitter_name(doc, db),
+                                 font_pt=font_pt)
+    doc.voucher_pages = layout.pages
     storage.save(file_key, voucher_attachments.append_attachments(pdf, doc, voucher_no))
     names = [s["name"] for s, img in zip(signers, signatures) if img]
     if names:

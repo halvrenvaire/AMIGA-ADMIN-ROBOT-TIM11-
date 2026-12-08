@@ -4,7 +4,7 @@ Panduan ini menjelaskan cara memasang **AMIGA Robot Admin** (dashboard web, API,
 
 Terakhir diperbarui: 6 Desember 2026 (sesuai kode sampai Tahap 22, commit `64aa261`).
 
-> **Sejak Tahap 25 (8 Des 2026) ini jalur alternatif.** Cara utama untuk server klien adalah VPS tanpa AWS dengan AI OpenAI: [vps_deployment_guide.md](vps_deployment_guide.md). Server EC2 tetap didukung dengan `AI_PROVIDER=bedrock` di `backend/.env` (ditulis otomatis oleh `scripts/deploy_ec2.sh`). Tanpa baris itu aplikasi memakai OpenAI dan menolak menyala karena nama model Nova/Titan tidak cocok.
+> **Sejak Tahap 25 (8 Des 2026) ini jalur alternatif.** Cara utama untuk server klien adalah VPS tanpa AWS dengan AI OpenAI: [01-pasang-di-vps.md](01-pasang-di-vps.md). Server EC2 tetap didukung dengan `AI_PROVIDER=bedrock` di `backend/.env` (ditulis otomatis oleh `scripts/deploy_ec2.sh`). Tanpa baris itu aplikasi memakai OpenAI dan menolak menyala karena nama model Nova/Titan tidak cocok.
 
 ---
 

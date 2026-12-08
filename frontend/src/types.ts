@@ -72,6 +72,9 @@ export interface DocumentSummary {
   pph_method?: TaxMethod;
   /** Tahap 23: Peruntukan di kop voucher. */
   purpose?: string | null;
+  /** Tahap 26: ukuran huruf tabel voucher (null = Otomatis) dan jumlah halaman voucher dari simulasi terakhir. */
+  voucher_font_pt?: number | null;
+  voucher_pages?: number | null;
 }
 
 export type ExtractionMode = "TOTAL_ONLY" | "ITEMIZED";

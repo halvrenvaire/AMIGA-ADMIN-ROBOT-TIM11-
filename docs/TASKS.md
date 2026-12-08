@@ -42,7 +42,7 @@ _Terakhir diperbarui: 8 Des 2026_
 | 22 | Panduan dalam aplikasi per peran (PIC, Finance Reviewer, Service Lead): Pusat Panduan, alur lintas halaman yang membuka tab, penanda Klik/Isi/Periksa, bisa diputar ulang | Sedang | 7/7 | ✅ |
 | 23 | Feedback klien 6 Des: ganti pajak di draf banyak bukti, nomor & nama pengaju di voucher, biaya tanpa lampiran sebelum Ajukan, "PPh" jadi "Pajak", Peruntukan, kolom Tanggal & Qty | Sedang | 8/8 | ✅ belum di-commit; U23.1 (format nomor voucher) masih dibahas |
 | 25 | Lepas dari AWS: deploy di VPS klien (skrip + Docker), AI pindah ke OpenAI `gpt-6-luna` (Bedrock alternatif), model dan biaya AI per pengajuan, panduan kunci OpenAI, domain, ganti model, serah terima | Besar | 12/13 | 🔄 `6e8792d`; T25.12 butuh kunci OpenAI asli |
-| 26 | Kotak tanda tangan voucher tidak terpisah dari tabel (mode Otomatis), ukuran huruf tabel bisa diatur dari pratinjau simulasi | Sedang | 0/7 | 📝 rencana, menunggu review |
+| 26 | Kotak tanda tangan voucher tidak terpisah dari tabel (mode Otomatis), ukuran huruf tabel bisa diatur dari pratinjau simulasi, test menyeluruh, docs serah terima disatukan | Sedang | 10/10 | ✅ belum di-commit |
 
 ---
 
@@ -800,7 +800,7 @@ Artifact 3 papan: https://claude.ai/artifact/AMsLzQdF8S5TdoZHN2JZec. (1) Kartu B
 
 ## Tahap 26 — Kotak tanda tangan voucher tidak terpisah dari tabel, ukuran huruf bisa diatur dari pratinjau (8 Des 2026)
 
-Status: **rencana, menunggu review Naufal.** Wireframe: https://claude.ai/artifact/PrAVRDDmv8Uw6unj39TuWK (2 papan).
+Status: **selesai (belum di-commit).** Open questions sudah dijawab Naufal (26.H), usulan U26.1–U26.3 diterima dan dikerjakan. Hasil eksekusi di 26.J. Wireframe: https://claude.ai/artifact/PrAVRDDmv8Uw6unj39TuWK (2 papan).
 
 ### 26.A Pemahaman permintaan (Langkah 1)
 
@@ -840,13 +840,16 @@ Yang tidak berubah: kop voucher, huruf di dalam kotak tanda tangan, lampiran buk
 
 | ID | Tugas | Status | Commit |
 | --- | --- | --- | --- |
-| T26.1 | Render voucher mencatat halaman TOTAL dan kotak tanda tangan; gaya cetak dipisah | [ ] | |
-| T26.2 | Mode Otomatis: ringkas → huruf turun sampai 7,5 pt → 2 baris terakhir ikut pindah | [ ] | |
-| T26.3 | `documents.voucher_font_pt` + migrasi + validasi 7,5–11 dan hak ubah | [ ] | |
-| T26.4 | `voucher-preview?font_pt=` + header `X-Voucher-Layout`; voucher resmi memakai pilihan tersimpan | [ ] | |
-| T26.5 | Dialog Simulasi: Otomatis / angka − +, penanda satu halaman, jumlah halaman, Simpan | [ ] | |
-| T26.6 | Panduan dalam aplikasi + SOP (`POST /reindex`) | [ ] | |
-| T26.7 | Test otomatis (26.F), `tsc`, `vite build` | [ ] | |
+| T26.1 | Render voucher mencatat halaman TOTAL dan kotak tanda tangan; gaya cetak dipisah | [x] | belum di-commit |
+| T26.2 | Mode Otomatis: ringkas → huruf turun sampai 7,5 pt → 2 baris terakhir ikut pindah | [x] | belum di-commit |
+| T26.3 | `documents.voucher_font_pt` + migrasi + validasi 7,5–11 dan hak ubah | [x] | belum di-commit |
+| T26.4 | `voucher-preview?font_pt=` + header `X-Voucher-Layout`; voucher resmi memakai pilihan tersimpan | [x] | belum di-commit |
+| T26.5 | Dialog Simulasi: Otomatis / angka − +, penanda satu halaman, jumlah halaman, Simpan | [x] | belum di-commit |
+| T26.6 | Panduan dalam aplikasi + SOP (`POST /reindex`) | [x] | belum di-commit |
+| T26.7 | Test otomatis (26.F), `tsc`, `vite build` | [x] | belum di-commit |
+| T26.8 | Usulan U26.1–U26.3: nomor halaman di kaki voucher, penanda "Voucher N hlm" di daftar draf, pratinjau tanpa lampiran saat mengatur huruf | [x] | belum di-commit |
+| T26.9 | Test menyeluruh aplikasi (backend, build, E2E 15 skenario di browser, AI tidak terjangkau) + perbaikan yang ditemukan | [x] | belum di-commit |
+| T26.10 | Docs serah terima disatukan di `docs/catatan-instalasi-untuk-amiga/` (+ panduan menjalankan lokal Windows/macOS/Linux), README diperbarui | [x] | belum di-commit |
 
 ### 26.F Test (Langkah 6)
 
@@ -869,6 +872,8 @@ https://claude.ai/artifact/PrAVRDDmv8Uw6unj39TuWK. (1) Kondisi sekarang 13 baris
 | Q26.4 | Yang diatur hanya huruf tabel, atau kop dan kotak tanda tangan juga? | Tabel saja; kop dan kotak tetap supaya seragam |
 | Q26.5 | Bila tetap tidak muat: pindahkan 2 baris terakhir + TOTAL bersama kotak (usulan), atau biarkan kotak di halaman baru dengan catatan "lanjutan"? | Pindahkan 2 baris + TOTAL |
 
+**Jawaban Naufal (8 Des 2026):** Q26.1 per pengajuan. Q26.2 sesuai usulan. Q26.3 7,5 pt cukup. Q26.4 kop dan kotak tetap; bila kotak harus pindah, pastikan kasus baris penuh dan kotak penanda tangan penuh tetap rapi. Q26.5 sesuai usulan, adaptif harus robust saat huruf diatur. U26.1–U26.3 diterima.
+
 ### 26.I Usulan tambahan
 
 | ID | Usulan | Alasan |
@@ -876,6 +881,15 @@ https://claude.ai/artifact/PrAVRDDmv8Uw6unj39TuWK. (1) Kondisi sekarang 13 baris
 | U26.1 | Nomor halaman "Halaman 1 dari 2" dan nomor voucher kecil di kaki setiap halaman voucher | Halaman lepas tetap bisa dikenali saat dicetak |
 | U26.2 | Penanda di daftar draf: "Voucher 2 halaman" bila tidak muat satu halaman | PIC tahu sebelum membuka simulasi |
 | U26.3 | Pratinjau cepat tanpa lampiran saat mengatur huruf (`attachments=false`, sudah ada) lalu lampiran penuh saat Unduh | Pratinjau terasa instan walau bukti banyak |
+
+### 26.J Hasil eksekusi (8 Des 2026)
+
+- **Voucher** (`voucher_service.layout_voucher`): kandidat dicoba berurutan sampai semua baris kotak tanda tangan satu halaman dengan TOTAL. Otomatis: biasa 9 pt → ringkas 9 → 8,5 → 8 → 7,5 pt → ringkas 9 pt + 2 baris terakhir pindah. Manual: angka pilihan → ringkas → ringkas + 2 baris pindah. Kaki setiap halaman: "Halaman 1 dari 2 - VCH/…" (U26.1). Kop dan huruf kotak tidak berubah (Q26.4).
+- **Beda dari rancangan 26.D:** tata letak dikirim lewat `GET /documents/{id}/voucher-layout?font=` (JSON: ukuran, halaman, satu halaman atau tidak, baris pindah) sebagai ganti header `X-Voucher-Layout`, supaya frontend tidak perlu membaca header PDF. Simpan lewat `PUT /documents/{id}/voucher-font` (hak sama dengan ubah lampiran: PIC/Intake selama draf; Reviewer 403; setelah diajukan 409), dicatat di log audit. `documents.voucher_pages` diisi untuk penanda daftar draf (U26.2).
+- **Uji ketahanan:** 480 kombinasi (1–40 baris × tanpa penanda tangan / 1+1 berprofil / 4 pengaju + 4 penyetuju × Otomatis, 7,5, 9, 11 pt) → 0 kotak terpisah. `tests/test_tahap26.py` (25 test) memakai 14 jumlah baris × 3 susunan × 4 ukuran.
+- **Test menyeluruh:** 572 test backend lulus (`-m "not integration"`), `npm run build` lulus, E2E browser 15/15 skenario (login semua peran, unggah dan baca AI tiruan, draf, simulasi + ukuran huruf, ajukan, setujui, voucher resmi, tanya asisten, isolasi klien, dashboard). Cypress tidak bisa dijalankan di sandbox (unduhan biner diblokir), diganti Playwright.
+- **Perbaikan dari test:** (1) biaya AI saat model cadangan dipakai tercatat ke model utama → token cadangan dicatat terpisah, label "utama + cadangan"; (2) bangun indeks saat AI tidak terjangkau mencoba setiap potongan → berhenti di potongan pertama; (3) timeout koneksi OpenAI 15 detik terpisah dari timeout baca; (4) iterasi set yang diubah saat jalan di klien OpenAI; (5) unggah saat AI tidak terjangkau ±50 detik → jeda 60 detik setelah gagal koneksi, sekarang ±17 detik; (6) panduan server ikut terbaca asisten → folder `catatan-instalasi-untuk-amiga` tidak diindeks.
+- **Docs:** `HANDOVER.md` dan panduan VPS, kunci OpenAI, domain, ganti model, Docker, EC2 dipindah ke `docs/catatan-instalasi-untuk-amiga/` (01–07 + README), ditambah `06-menjalankan-lokal.md`. Tautan di README, skrip, Dockerfile, compose, `.env.example`, dan buku panduan disesuaikan.
 
 ---
 
@@ -929,3 +943,4 @@ https://claude.ai/artifact/PrAVRDDmv8Uw6unj39TuWK. (1) Kondisi sekarang 13 baris
 | 8 Des 2026 | Tahap 25 dieksekusi (T25.1–T25.11, T25.13 selesai, belum di-commit): OpenAI bawaan dan Bedrock alternatif, tahan ganti model, model dan biaya per pengajuan, S3-compatible, `deploy_vps.sh` diuji penuh, Docker Compose, 5 panduan baru, review ulang (5 perbaikan), `docs/HANDOVER.md`; 545 test lulus. T25.12 menunggu kunci OpenAI |
 | 8 Des 2026 | Hash `6e8792d` diisi untuk Tahap 25 |
 | 8 Des 2026 | Tahap 26 ditambahkan (rencana): penyebab kotak tanda tangan terpisah (12–17 baris), mode Otomatis, pengaturan ukuran huruf di simulasi, open questions Q26.1–Q26.5, usulan U26.1–U26.3, wireframe 2 papan |
+| 8 Des 2026 | Tahap 26 dieksekusi (T26.1–T26.10, belum di-commit): mode Otomatis dan ukuran huruf per pengajuan, U26.1–U26.3, test menyeluruh (572 backend, E2E 15/15), 6 perbaikan, docs serah terima disatukan di `docs/catatan-instalasi-untuk-amiga/` |

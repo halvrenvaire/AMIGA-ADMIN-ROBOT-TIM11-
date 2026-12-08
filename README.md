@@ -8,12 +8,12 @@ AMIGA Robot Admin mengubah invoice vendor (PDF) menjadi voucher pembayaran resmi
 
 | | |
 | --- | --- |
-| Login aplikasi | http://13.212.201.121/login (ketik lengkap dengan `http://`) |
+| Login aplikasi | http://13.212.201.121/login (server demo EC2; akan dimatikan setelah aplikasi dipindah ke server klien) |
 | Bot Telegram | [@amiga_online_ro_bot](https://t.me/amiga_online_ro_bot) |
 | Buku panduan (PDF) | [User Guide Book v4.0](readme/User_Guide_Book_AMIGA_Robot_Admin_v4.0.pdf): persyaratan sistem, instalasi, menjalankan, fitur |
 | Galeri screenshot | [Galeri Dokumentasi](readme/Galeri_Dokumentasi_AMIGA_Robot_Admin.pdf) |
 
-**Fitur utama:** AI (Amazon Bedrock Nova Lite) membaca invoice PDF/foto, termasuk satu PDF berisi banyak invoice; sistem
+**Fitur utama:** AI (OpenAI `gpt-6-luna`, bisa diganti; Amazon Bedrock sebagai alternatif) membaca invoice PDF/foto, termasuk satu PDF berisi banyak invoice; sistem
 memverifikasi angka, kelengkapan, dan duplikat; saran PPN dan potongan PPh otomatis (DPP PPh 23 dari imbalan jasa yang
 dicocokkan dengan PPN tercetak); simulasi dan voucher resmi PDF; peninjauan Finance Reviewer dengan pemisahan tugas;
 Asisten AI (RAG atas SOP); bot Telegram; tutorial di dalam aplikasi; jejak audit permanen.
@@ -28,6 +28,9 @@ bash scripts/create_db.sh && .venv/bin/alembic upgrade head && .venv/bin/python 
 .venv/bin/uvicorn app.main:app --reload --port 8000      # terminal 1
 cd ../frontend && npm install && npm run dev              # terminal 2, buka http://localhost:5173
 ```
+
+Perintah di atas untuk macOS/Linux. **Windows (PowerShell)** dan kendala umum: [docs/catatan-instalasi-untuk-amiga/06-menjalankan-lokal.md](docs/catatan-instalasi-untuk-amiga/06-menjalankan-lokal.md).
+**Serah terima dan pemasangan di server klien:** mulai dari [docs/catatan-instalasi-untuk-amiga/README.md](docs/catatan-instalasi-untuk-amiga/README.md).
 
 Detail lengkap ada di [Menjalankan project](#menjalankan-project). Semua contoh invoice di `samples/` adalah data fiktif;
 contoh kasus DSS dibuat oleh `backend/scripts/make_dss_sample.py`.
@@ -254,7 +257,7 @@ Aturan `CALCULATION_DISCREPANCY` tidak lagi punya skenario UAT tersendiri di PRD
 
 Semua library dan tools yang dipakai bersifat **open source**. Satu-satunya layanan berbayar adalah API AI (OpenAI, atau Amazon Bedrock bila `AI_PROVIDER=bedrock`).
 
-**Penyedia AI bisa diganti (Tahap 25).** `AI_PROVIDER=openai` (bawaan) atau `bedrock`, dan model lewat `LLM_MODEL`, `EXTRACTION_MODEL_ID`, `EMBED_MODEL`, `AI_FALLBACK_MODEL` di `.env`, tanpa ubah kode. Indeks SOP dibangun ulang otomatis bila model embedding berganti. Panduan: [docs/panduan_ganti_model_ai.md](docs/panduan_ganti_model_ai.md).
+**Penyedia AI bisa diganti (Tahap 25).** `AI_PROVIDER=openai` (bawaan) atau `bedrock`, dan model lewat `LLM_MODEL`, `EXTRACTION_MODEL_ID`, `EMBED_MODEL`, `AI_FALLBACK_MODEL` di `.env`, tanpa ubah kode. Indeks SOP dibangun ulang otomatis bila model embedding berganti. Panduan: [docs/catatan-instalasi-untuk-amiga/04-ganti-model-ai.md](docs/catatan-instalasi-untuk-amiga/04-ganti-model-ai.md).
 
 **Catatan lama: kenapa Nova dan Titan di `us-east-1`** (hanya relevan untuk `AI_PROVIDER=bedrock`). Hasil pengujian di akun AWS kelas pada 13/10/2026:
 
@@ -273,7 +276,12 @@ Tanpa akses AI, aplikasi tetap bisa dipakai: isi `AI_EXTRACTION_ENABLED=false` d
 ├── README.md
 ├── readme/                     # Dokumen acuan: BRD v1.1, PRD v2, BPMN revisi
 ├── docs/
-│   └── sop.md                  # SOP v1.1 — juga sumber pengetahuan Asisten SOP
+│   ├── sop.md                  # SOP — juga sumber pengetahuan Asisten SOP
+│   ├── TASKS.md                # Riwayat pengerjaan per tahap
+│   ├── catatan-instalasi-untuk-amiga/  # Serah terima: pasang di VPS, kunci OpenAI, domain, ganti model, Docker, lokal
+│   └── final-docs/             # Buku panduan pengguna dan galeri (PDF)
+├── scripts/deploy_vps.sh       # Pasang di VPS Ubuntu/Debian (cara utama)
+├── docker-compose.yml, Dockerfile, docker/  # Jalur Docker Compose + Caddy
 ├── samples/invoices/           # Invoice PDF dummy untuk UAT
 ├── samples/pajak/              # Invoice PDF dummy untuk PPN dan PPh per baris
 ├── scripts/run_e2e.sh          # Menjalankan 8 skenario UAT (Cypress) end-to-end
@@ -293,7 +301,7 @@ Tanpa akses AI, aplikasi tetap bisa dipakai: isi `AI_EXTRACTION_ENABLED=false` d
     │   ├── routers/            # health, auth, clients, documents, admin, ask, ask_agent, reindex, database
     │   ├── schemas/            # Model request/response
     │   └── services/           # Ekstraksi AI, verifikasi, proses dokumen, pemilihan reviewer, penyimpanan file,
-    │                           # aturan akses, jejak audit, Bedrock, RAG (loader, chunker, FAISS, indexing), riwayat, memori
+    │                           # aturan akses, jejak audit, klien AI (OpenAI/Bedrock), RAG (loader, chunker, FAISS, indexing), riwayat, memori
     ├── alembic/                # Migrasi database
     ├── bot/telegram_bot.py     # Bot Telegram @amiga_ro_bot (program terpisah)
     ├── scripts/                # create_db.sh, make_dummy_invoices.py, make_tax_invoices.py, e2e_server.sh (backend E2E :8001)
@@ -311,7 +319,7 @@ Tanpa akses AI, aplikasi tetap bisa dipakai: isi `AI_EXTRACTION_ENABLED=false` d
 
 - Python 3.12+ (dikembangkan dengan 3.14)
 - PostgreSQL 13+ (dikembangkan dengan 18) yang berjalan di `localhost:5432`
-- Kunci API OpenAI ([cara mendapatkannya](docs/panduan_kunci_openai.md)), atau akun AWS dengan akses Bedrock bila `AI_PROVIDER=bedrock`
+- Kunci API OpenAI ([cara mendapatkannya](docs/catatan-instalasi-untuk-amiga/02-kunci-openai.md)), atau akun AWS dengan akses Bedrock bila `AI_PROVIDER=bedrock`
 
 ### Langkah setup
 
@@ -459,7 +467,7 @@ echo -n "https://<app>.vercel.app" | backend/.venv/bin/fastapi cloud env set COR
 
 ## Deploy ke server klien (VPS, tanpa AWS)
 
-Cara utama sejak Tahap 25. Satu skrip untuk Ubuntu/Debian: `sudo DOMAIN=... LETSENCRYPT_EMAIL=... bash scripts/deploy_vps.sh`, atau Docker Compose (`docker compose up -d --build`). Panduan lengkap: [docs/vps_deployment_guide.md](docs/vps_deployment_guide.md), domain dan DNS: [docs/panduan_domain_dns.md](docs/panduan_domain_dns.md), pilihan skrip vs Docker: [docs/panduan_docker.md](docs/panduan_docker.md). Ringkasan serah terima untuk tim IT klien: [docs/HANDOVER.md](docs/HANDOVER.md).
+Cara utama sejak Tahap 25. Satu skrip untuk Ubuntu/Debian: `sudo DOMAIN=... LETSENCRYPT_EMAIL=... bash scripts/deploy_vps.sh`, atau Docker Compose (`docker compose up -d --build`). Panduan lengkap: [docs/catatan-instalasi-untuk-amiga/01-pasang-di-vps.md](docs/catatan-instalasi-untuk-amiga/01-pasang-di-vps.md), domain dan DNS: [docs/catatan-instalasi-untuk-amiga/03-domain-dan-dns.md](docs/catatan-instalasi-untuk-amiga/03-domain-dan-dns.md), pilihan skrip vs Docker: [docs/catatan-instalasi-untuk-amiga/05-docker.md](docs/catatan-instalasi-untuk-amiga/05-docker.md). Ringkasan serah terima untuk tim IT klien: [docs/catatan-instalasi-untuk-amiga/README.md](docs/catatan-instalasi-untuk-amiga/README.md).
 
 ## Deploy ke EC2 (alternatif, AWS)
 

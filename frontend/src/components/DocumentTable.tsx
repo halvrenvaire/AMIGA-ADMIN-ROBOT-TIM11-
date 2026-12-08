@@ -115,7 +115,14 @@ export function DocumentTable({ docs, showReviewer = true, action, empty }: {
               <td className="wrap">{d.client.name}</td>
               <td className="vendor">{d.vendor_name ?? <span className="muted">-</span>}</td>
               <td className="right num">{rupiah(d.total)}</td>
-              <td><StatusBadge status={d.status} /></td>
+              <td>
+                <StatusBadge status={d.status} />
+                {(d.status === "DRAFT" || d.status === "EXCEPTION") && (d.voucher_pages ?? 0) > 1 && (
+                  <span className="pages-hint" title="Dari simulasi voucher terakhir. Atur ukuran huruf di Lihat simulasi voucher.">
+                    Voucher {d.voucher_pages} hlm
+                  </span>
+                )}
+              </td>
               <td><Due due={d.due_date} done={d.status === "AMIGA_REVIEWED" || d.status === "SENT_TO_CLIENT"} /></td>
               <td>
                 <span className="num" style={{ whiteSpace: "nowrap" }} title={waktu(d.updated_at)}>

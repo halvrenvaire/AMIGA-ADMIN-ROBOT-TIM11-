@@ -7050,3 +7050,55 @@ kbd {
 .ws-totals .tax-kinds { font-size: 12px; }
 .vrow-reason { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
 .vrow-reason .input { flex: 1; min-width: 160px; }
+
+/* --- Tahap 26: ukuran huruf tabel voucher di simulasi, penanda jumlah halaman di daftar --- */
+.sim-font {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 8px 0;
+  font-size: 13px;
+}
+.sim-font-label {
+  font-weight: 600;
+}
+.sim-font-step {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.sim-font-step .input {
+  width: 64px;
+  text-align: center;
+}
+.sim-font-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-weight: 600;
+}
+.sim-font-badge svg {
+  width: 14px;
+  height: 14px;
+}
+.sim-font-badge.ok {
+  background: var(--st-ok-bg);
+  color: var(--st-ok-fg);
+}
+.sim-font-badge.warn {
+  background: var(--st-err-bg);
+  color: var(--st-err-fg);
+}
+.sim-font-save {
+  margin-left: auto;
+}
+.pages-hint {
+  display: block;
+  margin-top: 3px;
+  font-size: 11px;
+  color: var(--amber);
+  white-space: nowrap;
+}

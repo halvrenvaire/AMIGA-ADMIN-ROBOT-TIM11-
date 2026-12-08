@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Deploy AMIGA Robot Admin ke VPS milik klien (Ubuntu 22.04 / 24.04, Debian 12). Tanpa layanan AWS.
-# Panduan lengkap: docs/vps_deployment_guide.md
-# Alternatif berbasis Docker: docker compose up -d --build (docs/panduan_docker.md).
+# Panduan lengkap: docs/catatan-instalasi-untuk-amiga/01-pasang-di-vps.md
+# Alternatif berbasis Docker: docker compose up -d --build (docs/catatan-instalasi-untuk-amiga/05-docker.md).
 #
 # Jalankan sebagai root (atau dengan sudo) dari root repo hasil git clone:
 #     sudo bash scripts/deploy_vps.sh
@@ -22,7 +22,7 @@
 #   BACKUP=1                  0 = jangan pasang backup harian (pg_dump + folder storage)
 #   BACKUP_DIR=/var/backups/amiga, BACKUP_KEEP_DAYS=14
 #   BACKUP_REMOTE=            remote rclone untuk salinan backup di luar VPS, mis. gdrive:amiga-backup
-#                             (siapkan sekali: sudo -u amiga rclone config; lihat docs/vps_deployment_guide.md)
+#                             (siapkan sekali: sudo -u amiga rclone config; lihat docs/catatan-instalasi-untuk-amiga/01-pasang-di-vps.md)
 #   HTTPS_PROXY=              proxy kantor bila VPS tidak boleh langsung ke internet (dipakai juga oleh aplikasi)
 #   MAX_BODY=210m             batas ukuran unggahan nginx (20 bukti x 10 MB)
 #
@@ -141,7 +141,7 @@ if [ -n "$DOMAIN" ] && [ -n "$LETSENCRYPT_EMAIL" ]; then apt-get install -y -qq 
 ok "$("$PY" --version) di $(uname -m)"
 
 # Cek koneksi keluar ke API OpenAI sebelum lanjut: banyak jaringan kantor memblokirnya
-# (docs/vps_deployment_guide.md bagian "Bila OpenAI diblokir")
+# (docs/catatan-instalasi-untuk-amiga/01-pasang-di-vps.md bagian "Bila OpenAI diblokir")
 OPENAI_HOST="api.openai.com"
 if [ -s "$ENV_FILE" ] && grep -qE '^OPENAI_BASE_URL=.+' "$ENV_FILE"; then
   OPENAI_HOST="$(grep -E '^OPENAI_BASE_URL=' "$ENV_FILE" | tail -1 | cut -d= -f2- | sed -E 's#^[a-z]+://##; s#[/:].*$##')"
@@ -170,7 +170,7 @@ if [ ! -s "$ENV_FILE" ]; then
   (
     umask 077
     cat > "$ENV_FILE" <<EOF
-# Dibuat oleh scripts/deploy_vps.sh. Jangan commit file ini. Daftar lengkap: docs/vps_deployment_guide.md bagian 5.
+# Dibuat oleh scripts/deploy_vps.sh. Jangan commit file ini. Daftar lengkap: docs/catatan-instalasi-untuk-amiga/01-pasang-di-vps.md bagian 5.
 DATABASE_URL=postgresql+psycopg://$DEFAULT_DB_USER:$(rand 24)@127.0.0.1:5432/$DEFAULT_DB_NAME
 JWT_SECRET=$(rand 48)
 JWT_EXPIRE_MINUTES=480
@@ -181,7 +181,7 @@ REINDEX_API_KEY=$(rand 24)
 STORAGE_BACKEND=local
 LOCAL_STORAGE_DIR=../storage
 
-# AI: penyedia "openai" (bawaan) atau "bedrock". Model bisa diganti tanpa ubah kode: docs/panduan_ganti_model_ai.md
+# AI: penyedia "openai" (bawaan) atau "bedrock". Model bisa diganti tanpa ubah kode: docs/catatan-instalasi-untuk-amiga/04-ganti-model-ai.md
 AI_PROVIDER=openai
 OPENAI_API_KEY=
 # Kosong = api.openai.com. Isi untuk gateway/endpoint kompatibel OpenAI (mis. Azure OpenAI, proxy kantor)
@@ -332,7 +332,7 @@ except AIError as e:
 print(f"    {settings.ai_provider}: LLM {settings.llm_model}, baca invoice {settings.reader_model}, embedding {settings.embed_model}")
 PY
 then ok "AI bisa dipanggil"
-else warn "AI GAGAL dipanggil (pesan di atas). Aplikasi tetap jalan tanpa AI. Cek OPENAI_API_KEY, billing akun OpenAI, dan koneksi keluar ke api.openai.com:443 (docs/vps_deployment_guide.md bagian 10)."
+else warn "AI GAGAL dipanggil (pesan di atas). Aplikasi tetap jalan tanpa AI. Cek OPENAI_API_KEY, billing akun OpenAI, dan koneksi keluar ke api.openai.com:443 (docs/catatan-instalasi-untuk-amiga/01-pasang-di-vps.md bagian 10)."
 fi
 
 # --- 8. Frontend -----------------------------------------------------------------

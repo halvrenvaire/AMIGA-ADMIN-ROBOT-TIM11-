@@ -440,7 +440,7 @@ def build():
               "cd .. && bash scripts/run_e2e.sh                  # Cypress end-to-end (UAT)"])
     pdf.section("Deploy publik")
     pdf.p("Versi publik memakai tiga layanan: database **Neon** (PostgreSQL cloud), backend **FastAPI Cloud**, dan "
-          "frontend **Vercel**. Alternatif satu server: **AWS EC2** (lihat `docs/ec2_deployment_guide.md`).")
+          "frontend **Vercel**. Alternatif satu server: **AWS EC2** (lihat `docs/catatan-instalasi-untuk-amiga/07-alternatif-ec2-bedrock.md`).")
     pdf.code(["# Migrasi dan data demo ke database produksi (DATABASE_URL produksi)",
               "cd backend && DATABASE_URL=<url-produksi> .venv/bin/alembic upgrade head",
               "",

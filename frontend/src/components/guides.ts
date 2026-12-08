@@ -144,7 +144,7 @@ export const GUIDES: Guide[] = [
       { route: DOC, tab: "lampiran", target: ".attach-preview", action: "periksa", title: "Pratinjau lembar lampiran",
         body: "Susunan lembar A4 lampiran. Kotak berwarna adalah bukti yang sedang dibuka." },
       { route: DOC, target: "[data-tour=simulate]", action: "klik", real: true, title: "Lihat simulasi voucher",
-        body: "Voucher bertanda SIMULASI lengkap dengan lampiran, untuk dicek sebelum diajukan." },
+        body: "Voucher bertanda SIMULASI lengkap dengan lampiran, untuk dicek sebelum diajukan. Ukuran huruf tabel bisa diatur (Otomatis atau 7,5–11 pt) supaya kotak tanda tangan satu halaman dengan total, lalu klik Simpan untuk voucher ini." },
     ],
   },
   {

@@ -298,5 +298,6 @@ def test_server_guides_are_not_assistant_knowledge():
     from app.services.document_loader import load_local_docs
     sources = {d["source"] for d in load_local_docs(BACKEND_DIR.parent / "docs")}
     assert "sop.md" in sources
-    assert not sources & {"TASKS.md", "vps_deployment_guide.md", "panduan_kunci_openai.md", "panduan_domain_dns.md",
-                          "panduan_ganti_model_ai.md", "panduan_docker.md"}
+    handover = {p.name for p in (BACKEND_DIR.parent / "docs" / "catatan-instalasi-untuk-amiga").glob("*.md")}
+    assert "01-pasang-di-vps.md" in handover and "README.md" in handover
+    assert "TASKS.md" not in sources and not sources & handover

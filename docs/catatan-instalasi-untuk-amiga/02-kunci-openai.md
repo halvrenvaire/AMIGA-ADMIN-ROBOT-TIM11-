@@ -65,7 +65,7 @@ Masih di **Limits** project, bagian **Model usage / Allowed models** (bila terse
 - `text-embedding-3-small` (pencarian SOP Asisten)
 - model lain yang sengaja diisi di `.env` (`EXTRACTION_MODEL_ID`, `AI_FALLBACK_MODEL`)
 
-Ini mencegah biaya tak terduga bila kunci bocor dan dipakai untuk model mahal. **Ingat** menambahkan model baru ke daftar ini setiap kali model di `.env` diganti ([panduan_ganti_model_ai.md](panduan_ganti_model_ai.md)); bila lupa, AMIGA menampilkan galat "nama model tidak dikenal atau akun belum punya akses".
+Ini mencegah biaya tak terduga bila kunci bocor dan dipakai untuk model mahal. **Ingat** menambahkan model baru ke daftar ini setiap kali model di `.env` diganti ([04-ganti-model-ai.md](04-ganti-model-ai.md)); bila lupa, AMIGA menampilkan galat "nama model tidak dikenal atau akun belum punya akses".
 
 ## 6. Buat kunci API
 
@@ -88,7 +88,7 @@ curl -s https://api.openai.com/v1/models -H "Authorization: Bearer $OPENAI_API_K
 | Daftar model (`"object": "list"`) | Kunci valid dan jaringan terbuka |
 | `401` / `invalid_api_key` | Kunci salah ketik atau sudah dicabut |
 | `429` / `insufficient_quota` | Saldo belum masuk atau habis, atau budget project tercapai |
-| Timeout / `000` | Jaringan memblokir `api.openai.com` ([vps_deployment_guide.md](vps_deployment_guide.md) bagian 7) |
+| Timeout / `000` | Jaringan memblokir `api.openai.com` ([01-pasang-di-vps.md](01-pasang-di-vps.md) bagian 7) |
 
 Pasang di AMIGA:
 

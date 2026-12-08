@@ -1,8 +1,8 @@
 # Panduan Deploy AMIGA Robot Admin ke VPS Klien (tanpa AWS)
 
-> Cara deploy utama sejak Tahap 25 (8 Des 2026). Skrip: `scripts/deploy_vps.sh`. Alternatif Docker: [panduan_docker.md](panduan_docker.md). Server AWS EC2 + Bedrock tetap didukung sebagai alternatif ([ec2_deployment_guide.md](ec2_deployment_guide.md)).
+> Cara deploy utama sejak Tahap 25 (8 Des 2026). Skrip: `scripts/deploy_vps.sh`. Alternatif Docker: [05-docker.md](05-docker.md). Server AWS EC2 + Bedrock tetap didukung sebagai alternatif ([07-alternatif-ec2-bedrock.md](07-alternatif-ec2-bedrock.md)).
 >
-> Panduan pendamping: [kunci OpenAI dari nol](panduan_kunci_openai.md) · [domain dan DNS dari nol](panduan_domain_dns.md) · [mengganti model AI](panduan_ganti_model_ai.md).
+> Panduan pendamping: [kunci OpenAI dari nol](02-kunci-openai.md) · [domain dan DNS dari nol](03-domain-dan-dns.md) · [mengganti model AI](04-ganti-model-ai.md).
 
 Panduan ini membawa aplikasi dari VPS kosong sampai bisa dipakai: dashboard, API, bot Telegram, AI pembaca invoice (OpenAI), HTTPS, dan backup harian. Semua berjalan di **satu VPS**; satu-satunya layanan luar yang wajib adalah **API OpenAI** (bisa diganti penyedia lain lewat `.env`).
 
@@ -72,8 +72,8 @@ Perbandingan dengan server AWS sekarang:
 
 **Akun dan data**
 
-1. **Kunci API OpenAI** dari akun OpenAI milik klien, dengan saldo (prepaid credit) dan batas biaya bulanan. Langkah dari nol sampai kunci siap: [panduan_kunci_openai.md](panduan_kunci_openai.md).
-2. **Domain** (sangat disarankan, untuk HTTPS), mis. `amiga.namaklien.com`, dengan **A record** mengarah ke IP VPS, plus email untuk sertifikat Let's Encrypt. Cara membeli domain dan mengatur DNS dari nol: [panduan_domain_dns.md](panduan_domain_dns.md).
+1. **Kunci API OpenAI** dari akun OpenAI milik klien, dengan saldo (prepaid credit) dan batas biaya bulanan. Langkah dari nol sampai kunci siap: [02-kunci-openai.md](02-kunci-openai.md).
+2. **Domain** (sangat disarankan, untuk HTTPS), mis. `amiga.namaklien.com`, dengan **A record** mengarah ke IP VPS, plus email untuk sertifikat Let's Encrypt. Cara membeli domain dan mengatur DNS dari nol: [03-domain-dan-dns.md](03-domain-dan-dns.md).
 3. **Token bot Telegram** (opsional): bot baru dari @BotFather, atau token bot lama bila bot lama dimatikan.
 4. Akses ke repo GitHub (atau salinan kode dalam bentuk zip).
 
@@ -156,7 +156,7 @@ Hanya baris bertanda **Wajib** yang harus ada; sisanya punya bawaan di `backend/
 
 ### AI (Tahap 25)
 
-Semua baris model boleh **dikosongkan**: aplikasi memakai bawaan penyedia. Detail dan contoh: [panduan_ganti_model_ai.md](panduan_ganti_model_ai.md).
+Semua baris model boleh **dikosongkan**: aplikasi memakai bawaan penyedia. Detail dan contoh: [04-ganti-model-ai.md](04-ganti-model-ai.md).
 
 | Variabel | Bawaan | Keterangan |
 | --- | --- | --- |
@@ -222,7 +222,7 @@ Cukup ubah `backend/.env`, lalu `sudo systemctl restart amiga-web`. Contoh cepat
 | Azure OpenAI / gateway | `OPENAI_BASE_URL=...`, `OPENAI_API_KEY=...`, nama deployment di `LLM_MODEL` |
 | Pakai Bedrock (server AWS) | `AI_PROVIDER=bedrock` dan kosongkan baris model |
 
-Langkah lengkap, cara memilih model baru di masa depan, dan apa yang terjadi pada biaya serta indeks SOP: [panduan_ganti_model_ai.md](panduan_ganti_model_ai.md).
+Langkah lengkap, cara memilih model baru di masa depan, dan apa yang terjadi pada biaya serta indeks SOP: [04-ganti-model-ai.md](04-ganti-model-ai.md).
 
 ## 7. Bila OpenAI diblokir jaringan klien
 

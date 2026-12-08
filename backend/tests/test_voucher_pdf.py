@@ -36,8 +36,7 @@ def test_long_description_is_wrapped_not_truncated():
 def test_many_lines_continue_on_next_page_with_total():
     reader = _render([_line(n, LONG) for n in range(1, 31)])
     assert len(reader.pages) >= 2
-    # Tahap 23: kop lebih tinggi, jadi kotak tanda tangan bisa pindah ke halaman sendiri; total ada di halaman
-    # terakhir tabel
+    # Tahap 26: kotak tanda tangan selalu satu halaman dengan TOTAL (lihat test_tahap26.py)
     pages = [p.extract_text() for p in reader.pages]
     last = next(t for t in reversed(pages) if "TOTAL DIBAYARKAN" in t)
     assert pages.index(last) > 0 and all("BATAS OTORISASI" not in t for t in pages)  # dihapus atas permintaan owner

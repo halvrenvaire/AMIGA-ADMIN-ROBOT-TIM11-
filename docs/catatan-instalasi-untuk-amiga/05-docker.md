@@ -2,7 +2,7 @@
 
 AMIGA bisa dipasang dengan dua cara yang hasilnya sama (dashboard + API + bot Telegram + PostgreSQL + HTTPS):
 
-1. **Skrip** `scripts/deploy_vps.sh`: memasang semuanya langsung di Ubuntu/Debian ([vps_deployment_guide.md](vps_deployment_guide.md)).
+1. **Skrip** `scripts/deploy_vps.sh`: memasang semuanya langsung di Ubuntu/Debian ([01-pasang-di-vps.md](01-pasang-di-vps.md)).
 2. **Docker Compose**: semuanya berjalan sebagai container dari `docker-compose.yml` (panduan ini).
 
 ## Mana yang dipilih?
@@ -53,11 +53,11 @@ Di `backend/.env`, isi minimal:
 | --- | --- |
 | `JWT_SECRET` | `openssl rand -base64 48` |
 | `SEED_DEFAULT_PASSWORD` | password akun awal |
-| `OPENAI_API_KEY` | kunci dari [panduan_kunci_openai.md](panduan_kunci_openai.md) |
+| `OPENAI_API_KEY` | kunci dari [02-kunci-openai.md](02-kunci-openai.md) |
 | `CORS_ORIGINS`, `FRONTEND_URL` | `https://amiga.namaklien.co.id` (atau `http://IP-SERVER`) |
 | `TELEGRAM_BOT_TOKEN` | bila bot dipakai |
 
-`DATABASE_URL` dan `BOT_API_BASE_URL` **tidak perlu diisi**: Compose mengisinya sendiri. Daftar lengkap variabel: [vps_deployment_guide.md](vps_deployment_guide.md) bagian 5.
+`DATABASE_URL` dan `BOT_API_BASE_URL` **tidak perlu diisi**: Compose mengisinya sendiri. Daftar lengkap variabel: [01-pasang-di-vps.md](01-pasang-di-vps.md) bagian 5.
 
 ### 3. Jalankan
 
@@ -120,4 +120,4 @@ docker compose up -d
 | `docker/Caddyfile` | HTTPS otomatis untuk `SITE_ADDRESS`, batas unggah 210 MB, timeout 180 detik |
 | `.env.docker.example` | Contoh `.env` Compose (`DB_PASSWORD`, `SITE_ADDRESS`) |
 
-Bila jaringan klien memblokir OpenAI atau perlu proxy, tambahkan `HTTPS_PROXY` dan `NO_PROXY=127.0.0.1,localhost,db,app` ke `backend/.env` ([vps_deployment_guide.md](vps_deployment_guide.md) bagian 7).
+Bila jaringan klien memblokir OpenAI atau perlu proxy, tambahkan `HTTPS_PROXY` dan `NO_PROXY=127.0.0.1,localhost,db,app` ke `backend/.env` ([01-pasang-di-vps.md](01-pasang-di-vps.md) bagian 7).
