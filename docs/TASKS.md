@@ -42,6 +42,7 @@ _Terakhir diperbarui: 8 Des 2026_
 | 22 | Panduan dalam aplikasi per peran (PIC, Finance Reviewer, Service Lead): Pusat Panduan, alur lintas halaman yang membuka tab, penanda Klik/Isi/Periksa, bisa diputar ulang | Sedang | 7/7 | ✅ |
 | 23 | Feedback klien 6 Des: ganti pajak di draf banyak bukti, nomor & nama pengaju di voucher, biaya tanpa lampiran sebelum Ajukan, "PPh" jadi "Pajak", Peruntukan, kolom Tanggal & Qty | Sedang | 8/8 | ✅ belum di-commit; U23.1 (format nomor voucher) masih dibahas |
 | 25 | Lepas dari AWS: deploy di VPS klien (skrip + Docker), AI pindah ke OpenAI `gpt-6-luna` (Bedrock alternatif), model dan biaya AI per pengajuan, panduan kunci OpenAI, domain, ganti model, serah terima | Besar | 12/13 | 🔄 `6e8792d`; T25.12 butuh kunci OpenAI asli |
+| 26 | Kotak tanda tangan voucher tidak terpisah dari tabel (mode Otomatis), ukuran huruf tabel bisa diatur dari pratinjau simulasi | Sedang | 0/7 | 📝 rencana, menunggu review |
 
 ---
 
@@ -797,6 +798,85 @@ Artifact 3 papan: https://claude.ai/artifact/AMsLzQdF8S5TdoZHN2JZec. (1) Kartu B
 - Serah terima: `docs/HANDOVER.md` (ringkasan untuk tim IT klien), tautan di README.
 - T25.12 terbuka: uji akurasi `gpt-6-luna` dibanding Nova Lite dengan invoice `samples/`, dan kalibrasi `QA_MEMORY_MIN_SCORE` untuk embedding OpenAI, butuh kunci OpenAI asli.
 
+## Tahap 26 — Kotak tanda tangan voucher tidak terpisah dari tabel, ukuran huruf bisa diatur dari pratinjau (8 Des 2026)
+
+Status: **rencana, menunggu review Naufal.** Wireframe: https://claude.ai/artifact/PrAVRDDmv8Uw6unj39TuWK (2 papan).
+
+### 26.A Pemahaman permintaan (Langkah 1)
+
+1. Kotak tanda tangan di voucher sering terpisah: makin banyak baris, kotak bergeser ke halaman berikutnya dan berdiri sendiri.
+2. Kotak tanda tangan harus rapi dan menyatu dengan tabel.
+3. Usulan Naufal: pengaturan ukuran huruf (angka) di pratinjau sebelum cetak, supaya PIC bisa melihat hasilnya dan merapikan sendiri.
+
+**Penyebab (dicek di sandbox, `voucher_service.render_voucher`):** kotak tanda tangan butuh ±53 mm (kotak 49,4 mm untuk profil pengaju 4 baris + jarak 4 mm), ditambah jarak 14 mm setelah tabel. `_signature_blocks` memindah kotak ke halaman baru bila tidak muat, tetapi tabel tetap di halaman sebelumnya. Dengan pengaju berprofil dan satu penyetuju, voucher **12–17 baris** selalu menghasilkan halaman 2 yang isinya hanya kotak tanda tangan (contoh klien: 13 baris). Di bawah 12 baris semuanya muat; di atas 17 baris total ikut pindah ke halaman 2 sehingga kotak tidak sendirian.
+
+### 26.B Library dan komponen yang dipakai (Langkah 2)
+
+Tidak ada library baru. `fpdf2` (sudah dipakai; render ulang di memori hanya beberapa milidetik), `pypdf` untuk test. Frontend: `SimulationButton`, `Modal`, `PdfFrame`, dan gaya `.btn` yang sudah ada di `DocumentPage.tsx`.
+
+### 26.C Rancangan
+
+**Mode Otomatis (bawaan, tanpa PIC melakukan apa pun).** Sebelum PDF jadi, voucher dirender di memori dan dicek: apakah TOTAL dan kotak tanda tangan ada di halaman yang sama? Bila tidak, dicoba berurutan:
+1. Tata letak biasa (huruf tabel 9 pt).
+2. Ringkas: jarak tabel ke kotak 14 → 6 mm, tinggi kotak 49 → 40 mm (ruang tanda tangan 18 mm, baris keterangan 4,2 mm).
+3. Huruf tabel turun 0,5 pt per langkah: 8,5 → 8 → 7,5 pt (batas bawah, masih terbaca saat dicetak).
+4. Masih tidak muat: **2 baris terakhir + TOTAL ikut pindah** ke halaman berikutnya bersama kotak tanda tangan (header tabel diulang). Kotak tidak pernah sendirian.
+
+Yang tidak berubah: kop voucher, huruf di dalam kotak tanda tangan, lampiran bukti, dan voucher yang sudah terbit.
+
+**Pengaturan manual (usulan Naufal).** Di dialog "Simulasi voucher" ditambah baris "Ukuran huruf tabel": tombol **Otomatis** dan angka 7,5–11 pt (tombol − / +, langkah 0,5). Pratinjau dirender ulang setiap kali angka berubah. Di sebelahnya ada penanda "Tanda tangan satu halaman dengan total" (hijau) atau "Tanda tangan terpisah dari tabel" (merah), serta jumlah halaman voucher. Tombol **Simpan untuk voucher ini** menyimpan pilihan per pengajuan, supaya voucher resmi saat disetujui memakai ukuran yang sama. Bila angka manual membuat kotak terpisah, langkah 4 (baris terakhir ikut pindah) tetap berlaku.
+
+### 26.D Langkah perubahan (Langkah 3), masing-masing dengan test singkat
+
+1. `voucher_service`: pisahkan gaya cetak (`VoucherStyle`: ukuran huruf tabel, ringkas, jumlah baris yang ikut pindah) dari `render_voucher`. Render mencatat halaman TOTAL dan halaman kotak tanda tangan. Test: tanpa gaya baru, hasil sama persis dengan sekarang.
+2. `render_voucher(..., font_pt=None)`: `None` = Otomatis (langkah 1–4 di 26.C), angka = ukuran manual. Test: 1–30 baris dengan profil pengaju 4 baris → kotak selalu satu halaman dengan TOTAL, dan tidak ada halaman yang isinya hanya kotak.
+3. Kolom `documents.voucher_font_pt` (Numeric 3,1, kosong = Otomatis) + migrasi; disimpan lewat endpoint pengaturan voucher yang sudah ada. Test: nilai di luar 7,5–11 ditolak (422), hanya PIC/Intake saat draf yang boleh mengubah.
+4. `GET /voucher-preview?font_pt=`: pratinjau dengan angka sementara (belum disimpan). Header `X-Voucher-Layout` berisi `font=8.5; pages=1; signature_with_total=1`. Test: header sesuai isi PDF.
+5. `create_voucher` memakai `doc.voucher_font_pt`. Test: voucher resmi sama dengan pratinjau yang disimpan.
+6. Frontend `SimulationButton`: baris "Ukuran huruf tabel", penanda dari header, pratinjau dimuat ulang 400 ms setelah angka berhenti berubah, tombol Simpan. Reviewer melihat ukuran yang dipilih tanpa bisa mengubahnya. Test: `tsc`, `vite build`.
+7. Panduan dalam aplikasi (langkah simulasi) dan SOP: satu kalimat tentang ukuran huruf.
+
+### 26.E Daftar tugas (Langkah 4)
+
+| ID | Tugas | Status | Commit |
+| --- | --- | --- | --- |
+| T26.1 | Render voucher mencatat halaman TOTAL dan kotak tanda tangan; gaya cetak dipisah | [ ] | |
+| T26.2 | Mode Otomatis: ringkas → huruf turun sampai 7,5 pt → 2 baris terakhir ikut pindah | [ ] | |
+| T26.3 | `documents.voucher_font_pt` + migrasi + validasi 7,5–11 dan hak ubah | [ ] | |
+| T26.4 | `voucher-preview?font_pt=` + header `X-Voucher-Layout`; voucher resmi memakai pilihan tersimpan | [ ] | |
+| T26.5 | Dialog Simulasi: Otomatis / angka − +, penanda satu halaman, jumlah halaman, Simpan | [ ] | |
+| T26.6 | Panduan dalam aplikasi + SOP (`POST /reindex`) | [ ] | |
+| T26.7 | Test otomatis (26.F), `tsc`, `vite build` | [ ] | |
+
+### 26.F Test (Langkah 6)
+
+- `tests/test_voucher_pdf.py`: parametrize 1–30 baris × (1 pengaju; pengaju berprofil 4 baris + 1 penyetuju; 2 pengaju + 2 penyetuju) → kotak tanda tangan selalu satu halaman dengan TOTAL dan tidak ada halaman berisi kotak saja. Mengganti test lama `test_many_lines_continue_on_next_page_with_total`, yang sekarang justru membolehkan kotak terpisah.
+- Otomatis memilih ukuran terbesar yang muat (13 baris contoh klien → muat tanpa turun huruf atau dengan 8,5 pt). Manual 11 pt pada 13 baris → baris terakhir + TOTAL ikut pindah.
+- Uraian panjang tetap dibungkus, tidak dipotong (test lama tetap lulus).
+- API: `font_pt` di luar rentang ditolak; Reviewer tidak bisa menyimpan; voucher resmi memakai `voucher_font_pt`.
+
+### 26.G Wireframe (Langkah 5)
+
+https://claude.ai/artifact/PrAVRDDmv8Uw6unj39TuWK. (1) Kondisi sekarang 13 baris vs mode Otomatis. (2) Dialog Simulasi dengan Otomatis / angka − +, penanda, dan Simpan (bisa dicoba: naikkan ke 9 pt untuk melihat kotak terpisah).
+
+### 26.H Open questions
+
+| ID | Pertanyaan | Usulan |
+| --- | --- | --- |
+| Q26.1 | Pilihan ukuran huruf disimpan per pengajuan, atau juga jadi bawaan per klien? | Per pengajuan; Otomatis sudah menangani sebagian besar kasus |
+| Q26.2 | Siapa yang boleh mengubah? | PIC dan Intake Support selama draf; Reviewer hanya melihat |
+| Q26.3 | Batas bawah 7,5 pt cukup terbaca untuk klien? | 7,5 pt (setara keterangan kecil di faktur pajak) |
+| Q26.4 | Yang diatur hanya huruf tabel, atau kop dan kotak tanda tangan juga? | Tabel saja; kop dan kotak tetap supaya seragam |
+| Q26.5 | Bila tetap tidak muat: pindahkan 2 baris terakhir + TOTAL bersama kotak (usulan), atau biarkan kotak di halaman baru dengan catatan "lanjutan"? | Pindahkan 2 baris + TOTAL |
+
+### 26.I Usulan tambahan
+
+| ID | Usulan | Alasan |
+| --- | --- | --- |
+| U26.1 | Nomor halaman "Halaman 1 dari 2" dan nomor voucher kecil di kaki setiap halaman voucher | Halaman lepas tetap bisa dikenali saat dicetak |
+| U26.2 | Penanda di daftar draf: "Voucher 2 halaman" bila tidak muat satu halaman | PIC tahu sebelum membuka simulasi |
+| U26.3 | Pratinjau cepat tanpa lampiran saat mengatur huruf (`attachments=false`, sudah ada) lalu lampiran penuh saat Unduh | Pratinjau terasa instan walau bukti banyak |
+
 ---
 
 ## Riwayat pembaruan
@@ -848,3 +928,4 @@ Artifact 3 papan: https://claude.ai/artifact/AMsLzQdF8S5TdoZHN2JZec. (1) Kartu B
 | 8 Des 2026 | Tahap 25 ditambahkan (rencana): daftar produk AWS, rencana VPS + OpenAI, open questions Q25.1–Q25.7, usulan U25.1–U25.6, wireframe 3 papan |
 | 8 Des 2026 | Tahap 25 dieksekusi (T25.1–T25.11, T25.13 selesai, belum di-commit): OpenAI bawaan dan Bedrock alternatif, tahan ganti model, model dan biaya per pengajuan, S3-compatible, `deploy_vps.sh` diuji penuh, Docker Compose, 5 panduan baru, review ulang (5 perbaikan), `docs/HANDOVER.md`; 545 test lulus. T25.12 menunggu kunci OpenAI |
 | 8 Des 2026 | Hash `6e8792d` diisi untuk Tahap 25 |
+| 8 Des 2026 | Tahap 26 ditambahkan (rencana): penyebab kotak tanda tangan terpisah (12–17 baris), mode Otomatis, pengaturan ukuran huruf di simulasi, open questions Q26.1–Q26.5, usulan U26.1–U26.3, wireframe 2 papan |
