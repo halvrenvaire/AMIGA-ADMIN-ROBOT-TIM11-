@@ -4,7 +4,7 @@ from fastapi import APIRouter, Header, HTTPException, Request
 
 from app.config import settings
 from app.schemas.schemas import ReindexResponse
-from app.services.bedrock_client import BedrockError
+from app.services.ai_client import AIError
 
 router = APIRouter(tags=["Asisten SOP"])
 
@@ -17,7 +17,7 @@ def reindex(request: Request, x_api_key: str | None = Header(default=None)):
         raise HTTPException(401, "X-API-Key tidak valid")
     try:
         result = request.app.state.indexing.build_index(force=True)
-    except BedrockError:
+    except AIError:
         raise HTTPException(503, "Gagal membuat embedding. Index lama tetap dipakai.")
     except ValueError as e:
         raise HTTPException(422, str(e))

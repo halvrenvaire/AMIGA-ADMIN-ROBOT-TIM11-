@@ -20,7 +20,7 @@ DIST = BACKEND_DIR.parent / "frontend" / "dist"
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    # Starlette tidak menjalankan lifespan aplikasi yang di-mount, jadi startup API (Bedrock, index SOP,
+    # Starlette tidak menjalankan lifespan aplikasi yang di-mount, jadi startup API (klien AI, index SOP,
     # pembaca invoice) dijalankan dari sini
     async with api.router.lifespan_context(api):
         yield

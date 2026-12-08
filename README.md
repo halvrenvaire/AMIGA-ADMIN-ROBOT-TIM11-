@@ -23,7 +23,7 @@ Asisten AI (RAG atas SOP); bot Telegram; tutorial di dalam aplikasi; jejak audit
 ```bash
 git clone https://github.com/halvrenvaire/AMIGA-ADMIN-ROBOT-TIM11-.git && cd AMIGA-ADMIN-ROBOT-TIM11-
 cd backend && python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
-cp .env.example .env            # isi DATABASE_URL, JWT_SECRET, SEED_DEFAULT_PASSWORD, kredensial AWS
+cp .env.example .env            # isi DATABASE_URL, JWT_SECRET, SEED_DEFAULT_PASSWORD, OPENAI_API_KEY
 bash scripts/create_db.sh && .venv/bin/alembic upgrade head && .venv/bin/python seed.py
 .venv/bin/uvicorn app.main:app --reload --port 8000      # terminal 1
 cd ../frontend && npm install && npm run dev              # terminal 2, buka http://localhost:5173
@@ -54,7 +54,8 @@ contoh kasus DSS dibuat oleh `backend/scripts/make_dss_sample.py`.
 6. [Arsitektur](#arsitektur)
 7. [Menjalankan project](#menjalankan-project)
    - [Deploy publik (Neon + FastAPI Cloud + Vercel)](#deploy-publik-neon--fastapi-cloud--vercel)
-   - [Deploy ke EC2](#deploy-ke-ec2)
+   - [Deploy ke server klien (VPS, tanpa AWS)](#deploy-ke-server-klien-vps-tanpa-aws)
+   - [Deploy ke EC2 (alternatif, AWS)](#deploy-ke-ec2-alternatif-aws)
 8. [Endpoint API](#endpoint-api)
 9. [Keputusan desain](#keputusan-desain)
 10. [Pertanyaan terbuka](#pertanyaan-terbuka)
@@ -246,20 +247,22 @@ Aturan `CALCULATION_DISCREPANCY` tidak lagi punya skenario UAT tersendiri di PRD
 | Backend | Python, FastAPI, SQLAlchemy, Alembic |
 | Database | PostgreSQL |
 | Frontend | React 19 + Vite 8 + TypeScript, React Router, ikon lucide-react |
-| AI (menjawab, nantinya ekstraksi) | Amazon Bedrock — **Amazon Nova Lite** (`ap-southeast-1`) |
-| Embedding Asisten SOP | Amazon Bedrock — **Titan Text Embeddings v2** (`us-east-1`) |
+| AI (baca invoice, saran pajak, Asisten) | **OpenAI `gpt-6-luna`** (bawaan sejak Tahap 25); alternatif Amazon Bedrock Nova Lite |
+| Embedding Asisten SOP | **OpenAI `text-embedding-3-small`** (1024 dimensi); alternatif Bedrock Titan Text Embeddings v2 |
 | Pencarian dokumen Asisten SOP | FAISS (index disimpan di `backend/data/`) |
 | Testing | pytest (unit & API), Cypress (8 skenario UAT end-to-end) |
 
-Semua library dan tools yang dipakai bersifat **open source**. Satu-satunya layanan berbayar adalah Amazon Bedrock.
+Semua library dan tools yang dipakai bersifat **open source**. Satu-satunya layanan berbayar adalah API AI (OpenAI, atau Amazon Bedrock bila `AI_PROVIDER=bedrock`).
 
-**Kenapa Nova dan Titan di `us-east-1`?** Hasil pengujian di akun AWS kelas pada 13/10/2026:
+**Penyedia AI bisa diganti (Tahap 25).** `AI_PROVIDER=openai` (bawaan) atau `bedrock`, dan model lewat `LLM_MODEL`, `EXTRACTION_MODEL_ID`, `EMBED_MODEL`, `AI_FALLBACK_MODEL` di `.env`, tanpa ubah kode. Indeks SOP dibangun ulang otomatis bila model embedding berganti. Panduan: [docs/panduan_ganti_model_ai.md](docs/panduan_ganti_model_ai.md).
+
+**Catatan lama: kenapa Nova dan Titan di `us-east-1`** (hanya relevan untuk `AI_PROVIDER=bedrock`). Hasil pengujian di akun AWS kelas pada 13/10/2026:
 
 - `amazon.titan-text-express-v1` sudah **end of life** di semua region, sehingga diganti **Nova Lite**.
 - Titan Embeddings **tidak tersedia** di `ap-southeast-1`, tetapi bisa dipanggil di `us-east-1`.
 - Model Claude belum diaktifkan dan Cohere embedding tidak diizinkan untuk akun siswa.
 
-Model bisa diganti tanpa mengubah kode lewat `LLM_MODEL`, `EMBED_MODEL`, dan `EMBED_REGION` di `.env`. Setelah mengganti model embedding, jalankan `POST /reindex`.
+Untuk Bedrock, region diatur lewat `LLM_REGION` dan `EMBED_REGION` di `.env`.
 
 Tanpa akses AI, aplikasi tetap bisa dipakai: isi `AI_EXTRACTION_ENABLED=false` di `.env` supaya setiap unggahan langsung menjadi draf isi manual (AI tidak dipanggil). Bila AI menyala tetapi gagal, dokumen juga jatuh ke isi manual dengan pesan yang jelas.
 
@@ -308,7 +311,7 @@ Tanpa akses AI, aplikasi tetap bisa dipakai: isi `AI_EXTRACTION_ENABLED=false` d
 
 - Python 3.12+ (dikembangkan dengan 3.14)
 - PostgreSQL 13+ (dikembangkan dengan 18) yang berjalan di `localhost:5432`
-- Akun AWS dengan akses Amazon Bedrock (Nova Lite dan Titan Embeddings v2)
+- Kunci API OpenAI ([cara mendapatkannya](docs/panduan_kunci_openai.md)), atau akun AWS dengan akses Bedrock bila `AI_PROVIDER=bedrock`
 
 ### Langkah setup
 
@@ -319,7 +322,7 @@ cd backend
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
 
-# 2. Konfigurasi: salin lalu isi nilainya (kredensial AWS milik masing-masing)
+# 2. Konfigurasi: salin lalu isi nilainya (OPENAI_API_KEY milik masing-masing)
 cp .env.example .env
 
 # 3. Buat role & database PostgreSQL sesuai DATABASE_URL di .env (meminta password sudo)
@@ -454,7 +457,11 @@ backend/.venv/bin/fastapi deploy .
 echo -n "https://<app>.vercel.app" | backend/.venv/bin/fastapi cloud env set CORS_ORIGINS --value-stdin --path .
 ```
 
-## Deploy ke EC2
+## Deploy ke server klien (VPS, tanpa AWS)
+
+Cara utama sejak Tahap 25. Satu skrip untuk Ubuntu/Debian: `sudo DOMAIN=... LETSENCRYPT_EMAIL=... bash scripts/deploy_vps.sh`, atau Docker Compose (`docker compose up -d --build`). Panduan lengkap: [docs/vps_deployment_guide.md](docs/vps_deployment_guide.md), domain dan DNS: [docs/panduan_domain_dns.md](docs/panduan_domain_dns.md), pilihan skrip vs Docker: [docs/panduan_docker.md](docs/panduan_docker.md). Ringkasan serah terima untuk tim IT klien: [docs/HANDOVER.md](docs/HANDOVER.md).
+
+## Deploy ke EC2 (alternatif, AWS)
 
 Mengikuti panduan "Deploy aplikasi ke EC2" (Alkademi), dengan web app di **port 80** sesuai arahan mentor. Dashboard dan API dijalankan **satu proses** (`app.serve`: API di `/api`, dashboard di alamat lainnya) di `127.0.0.1:3000`, dan **nginx** menerimanya di port 80. Aplikasi tidak dijalankan sebagai root (port di bawah 1024 hanya boleh dibuka root). Server memakai **IAM role** untuk Bedrock, jadi **tidak ada access key AWS** di kode maupun `.env`.
 

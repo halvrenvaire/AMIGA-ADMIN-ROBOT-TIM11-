@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from pydantic import field_validator
+from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
@@ -21,9 +21,26 @@ class Settings(BaseSettings):
     aws_secret_access_key: str = ""
     aws_bucket: str = ""
     aws_region: str = "ap-southeast-1"
-    # Kosong = memakai LLM_MODEL (Nova Lite), yang bisa membaca PDF langsung
+    # Penyimpanan S3-compatible selain AWS (MinIO, Cloudflare R2, Wasabi, dll.). Kosong = Amazon S3.
+    s3_endpoint_url: str = ""
+
+    # Penyedia AI (Tahap 25): "openai" (bawaan) atau "bedrock" (alternatif, server AWS). Model bawaan per penyedia
+    # ada di app/services/ai_models.py; semua bisa diganti lewat .env tanpa ubah kode.
+    ai_provider: str = "openai"
+    openai_api_key: str = ""
+    # Kosong = https://api.openai.com/v1. Isi untuk Azure OpenAI, gateway/proxy kantor, atau server kompatibel OpenAI
+    openai_base_url: str = ""
+    # none = cepat dan hemat (setara Nova Lite); low/medium/high = lebih teliti, lebih lambat dan mahal.
+    # Kosong = parameter tidak dikirim (untuk model/server yang tidak mengenalnya)
+    openai_reasoning_effort: str = "none"
+    openai_timeout_seconds: float = 120
+    openai_max_retries: int = 5
+    # Kosong = memakai LLM_MODEL. Model pembaca PDF/foto invoice (harus menerima gambar)
     extraction_model_id: str = ""
     extraction_max_tokens: int = 4096
+    # Model cadangan pembaca invoice: dipakai bila model utama gagal dipanggil (mis. nama model salah, model
+    # dihentikan penyedia, gangguan). Kosong = tanpa cadangan; unggahan jatuh ke isi manual seperti biasa.
+    ai_fallback_model: str = ""
     # false = AI tidak membaca invoice: setiap unggahan langsung menjadi draf kosong yang diisi PIC secara
     # manual (mis. saat kunci AWS dicabut). Bila AI menyala tetapi gagal, dokumen juga jatuh ke isi manual.
     ai_extraction_enabled: bool = True
@@ -46,9 +63,10 @@ class Settings(BaseSettings):
     ai_split_max_invoices: int = 30  # batas maksimal invoice terdeteksi
     ai_split_workers: int = 4  # pekerja paralel pemeriksaan halaman AI
     # Estimasi biaya AI di Dasbor (System Admin & Service Lead): harga per 1.000 token model pembaca invoice (USD)
-    # dan kurs. Bawaan = harga publik Amazon Nova Lite; sesuaikan dengan tagihan AWS sebenarnya.
-    ai_price_input_per_1k_usd: float = 0.00006
-    ai_price_output_per_1k_usd: float = 0.00024
+    # dan kurs. Kosong = harga publik model dari tabel di app/services/ai_models.py; isi bila tagihan berbeda
+    # atau model belum ada di tabel.
+    ai_price_input_per_1k_usd: float | None = None
+    ai_price_output_per_1k_usd: float | None = None
     usd_to_idr: float = 16500
     max_upload_mb: int = 10  # per file
     max_upload_files: int = 10  # file invoice per voucher
@@ -62,13 +80,14 @@ class Settings(BaseSettings):
     # Format nomor voucher (masih menunggu tim Keuangan AMIGA)
     voucher_prefix: str = "VCH"
 
-    # RAG /ask
-    # Titan Text sudah end of life, jadi LLM memakai Amazon Nova (tersedia di ap-southeast-1).
-    llm_model: str = "apac.amazon.nova-lite-v1:0"
+    # Model AI. Kosong = bawaan penyedia (ai_models.DEFAULTS): openai gpt-6-luna + text-embedding-3-small,
+    # bedrock Nova Lite + Titan Embeddings V2.
+    llm_model: str = ""
+    embed_model: str = ""
+    # Hanya Bedrock: Nova di ap-southeast-1; Titan Embeddings hanya bisa dipanggil di us-east-1.
     llm_region: str = "ap-southeast-1"
-    # Titan Embeddings tidak tersedia di ap-southeast-1; hanya bisa dipanggil di us-east-1.
-    embed_model: str = "amazon.titan-embed-text-v2:0"
     embed_region: str = "us-east-1"
+    # Panjang vektor embedding. Mengganti model/dimensi aman: indeks SOP dibangun ulang otomatis saat server menyala.
     embed_dimension: int = 1024
 
     rag_docs_dir: Path = BACKEND_DIR.parent / "docs"
@@ -96,6 +115,35 @@ class Settings(BaseSettings):
     # Alamat dashboard untuk tautan di pesan bot
     frontend_url: str = "http://localhost:5173"
     telegram_link_code_minutes: int = 10
+
+    @field_validator("ai_price_input_per_1k_usd", "ai_price_output_per_1k_usd", mode="before")
+    @classmethod
+    def _empty_price_is_none(cls, value):
+        # Baris kosong di .env (AI_PRICE_INPUT_PER_1K_USD=) = pakai harga dari tabel
+        return None if isinstance(value, str) and not value.strip() else value
+
+    @model_validator(mode="after")
+    def _ai_defaults(self):
+        # Diimpor di sini: ai_models tidak bergantung pada settings, jadi tidak ada impor melingkar
+        from app.services.ai_models import DEFAULTS, check_model_names
+        self.ai_provider = (self.ai_provider or "openai").strip().lower()
+        if self.ai_provider not in DEFAULTS:
+            raise ValueError(f"AI_PROVIDER={self.ai_provider!r} tidak dikenal. Pilih salah satu: {', '.join(DEFAULTS)}")
+        defaults = DEFAULTS[self.ai_provider]
+        self.llm_model = self.llm_model.strip() or defaults["llm_model"]
+        self.embed_model = self.embed_model.strip() or defaults["embed_model"]
+        self.extraction_model_id = self.extraction_model_id.strip()
+        self.ai_fallback_model = self.ai_fallback_model.strip()
+        check_model_names(self.ai_provider, {
+            "LLM_MODEL": self.llm_model, "EXTRACTION_MODEL_ID": self.extraction_model_id,
+            "EMBED_MODEL": self.embed_model, "AI_FALLBACK_MODEL": self.ai_fallback_model,
+        })
+        return self
+
+    @property
+    def reader_model(self) -> str:
+        """Model yang membaca PDF/foto invoice."""
+        return self.extraction_model_id or self.llm_model
 
     @field_validator("jwt_secret")
     @classmethod

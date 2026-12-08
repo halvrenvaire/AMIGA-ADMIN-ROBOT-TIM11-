@@ -835,14 +835,17 @@ function DraftEditor({ doc, pos, onPos, tab, onTab, onChange, onNotice, panels, 
   const totals = liveTotals(doc, file.position, fields.total, totalOnly || !lines.length ? Number(fields.total) || 0 : sum);
 
   /** Token AI hanya terpakai di sini: ~2.000 token input per halaman untuk memeriksa, lalu tiap bagian dibaca (~4.100 per halaman
-   *  keseluruhan). Rp 4,1 per halaman memakai harga Amazon Nova Lite di backend; konfirmasi dulu supaya biaya tidak mengejutkan. */
+   *  keseluruhan). Biaya per halaman bergantung pada model AI di backend (bawaan gpt-6-luna); konfirmasi dulu supaya biaya tidak mengejutkan. */
   async function split() {
     const tokens = file.page_count * 4100;
+    // Harga mengikuti model AI di server (bisa diganti); tanpa harga, hanya jumlah token yang ditampilkan
+    const perK = await api.get<{ ai_input_idr_per_1k: number | null }>("/health").then((h) => h.ai_input_idr_per_1k).catch(() => null);
+    const rupiah = perK ? Math.ceil(tokens / 1000 * perK) : null;
     if (!(await askConfirm({
       title: `Pisahkan invoice di bukti ${file.position}?`, okLabel: "Periksa dengan AI",
       body: <>
         <p style={{ marginTop: 0 }}>AI akan memeriksa {file.page_count} halaman bukti {file.position} untuk mencari invoice yang tergabung.
-          Perkiraan pemakaian {tokens.toLocaleString("id-ID")} token AI (sekitar Rp {Math.ceil(file.page_count * 4.1).toLocaleString("id-ID")}).</p>
+          Perkiraan pemakaian {tokens.toLocaleString("id-ID")} token AI{rupiah != null && <> (sekitar Rp {rupiah.toLocaleString("id-ID")})</>}.</p>
         <p style={{ marginBottom: 0 }}>Bila ditemukan lebih dari satu invoice, bukti ini dipecah dan tiap bagian dibaca ulang. Isian dan
           pajak bukti ini akan diganti; bukti lain tidak berubah.</p>
       </>,

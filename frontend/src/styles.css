@@ -5453,6 +5453,13 @@ small.block {
   gap: 10px;
 }
 
+/* Tahap 25: model AI yang dipakai, di bawah judul kartu biaya */
+.ai-cost .ai-model {
+  margin: 4px 0 8px;
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+}
+
 /* Tahap 15: halaman bukti dari PDF unggahan (satu PDF bisa berisi beberapa invoice) */
 .bukti-pages {
   display: flex;

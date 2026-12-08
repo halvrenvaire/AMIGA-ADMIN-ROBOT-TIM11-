@@ -21,11 +21,12 @@ from app.models import (
     CATEGORY_REIMBURSE, TOTAL_ONLY, AuditLog, DocStatus, Document, DocumentFile, Extraction, IssueCode, LineItem, ValidationIssue,
     Vendor,
 )
-from app.services import audit_service, invoice_split, storage, tax_service
+from app.services import ai_client, audit_service, invoice_split, storage, tax_service
 from app.services.invoice_splitter import slice_pdf
 from app.services.account_check import MISMATCH, payee_checks
 from app.services.extraction_service import (
     INVOICE, IRRELEVANT, RECEIPT, UNCERTAIN, ExtractedInvoice, ExtractedLine, ExtractionError, InvoiceExtractor,
+    USAGE_KEYS,
 )
 from app.services.reviewer_assignment import pick_reviewer
 from app.services.verification import InvoiceData, Issue, normalize, verify
@@ -176,7 +177,7 @@ def vendor_npwp(db, client_id, vendor_name: str | None) -> bool | None:
     return None if npwp is None else bool((npwp[0] or "").strip())
 
 
-def prefill_tax(db, doc: Document, bedrock, only: set | None = None, force_apply: bool = False) -> None:
+def prefill_tax(db, doc: Document, ai, only: set | None = None, force_apply: bool = False) -> None:
     """Saran pajak per invoice dari AI (cadangan: aturan) dan NPWP vendor dari data referensi.
     Bila doc.auto_tax aktif (bawaan True) atau force_apply=True: langsung terapkan pilihan pajak ke f.data["tax"].
     Bila doc.auto_tax False: PIC memilihnya sendiri sebelum draf dikirim."""
@@ -185,7 +186,7 @@ def prefill_tax(db, doc: Document, bedrock, only: set | None = None, force_apply
     if not files or not table:
         return
     items = [f.data or {} for f in files]
-    suggestions = tax_service.suggest(bedrock, items, doc.request_type == CATEGORY_REIMBURSE, set(table))
+    suggestions = tax_service.suggest(ai, items, doc.request_type == CATEGORY_REIMBURSE, set(table))
     should_apply = force_apply or getattr(doc, "auto_tax", True)
     for f, data, sug in zip(files, items, suggestions):
         known = vendor_npwp(db, doc.client_id, data.get("vendor_name"))
@@ -577,7 +578,7 @@ def split_combined_files(db, doc: Document, extractor, only: set[int] | None = N
     di `documents.file_key` tidak berubah. Berkas yang sudah pernah dibaca AI tidak diperiksa lagi (kecuali yang
     sebelumnya diisi manual). `only`: posisi bukti yang diminta PIC lewat tombol; bukti itu diperiksa walau sudah pernah
     dibaca AI. Mengembalikan token AI yang terpakai untuk pemeriksaan halaman."""
-    usage = {"input_tokens": 0, "output_tokens": 0}
+    usage = dict.fromkeys(USAGE_KEYS, 0)
     locate = getattr(extractor, "locate_invoices", None)
     if locate is None or not settings.ai_split_enabled:
         return usage
@@ -658,7 +659,7 @@ def process_document(document_id: uuid.UUID, extractor: InvoiceExtractor, retry_
         if doc.status != DocStatus.PROCESSING:
             set_status(db, doc, DocStatus.PROCESSING, "AI mulai membaca invoice")
         db.commit()
-        split_usage = {"input_tokens": 0, "output_tokens": 0}
+        split_usage = dict.fromkeys(USAGE_KEYS, 0)
         if settings.ai_extraction_enabled and extractor is not None and (settings.ai_split_auto or split_positions):
             try:
                 split_usage = split_combined_files(db, doc, extractor, split_positions)
@@ -782,7 +783,7 @@ def process_document(document_id: uuid.UUID, extractor: InvoiceExtractor, retry_
                 data.raw["ai"] = {"status": status, "files": manual, "error": "; ".join(errors)[:500] or None,
                                   "message": _manual_message(status, manual, len(sources), lines_only)}
             # Saran pajak tetap ada tanpa AI (aturan kata kunci)
-            prefill_tax(db, doc, getattr(extractor, "bedrock", None) if ai_on else None, fresh)
+            prefill_tax(db, doc, getattr(extractor, "ai", None) if ai_on else None, fresh)
         except storage.StorageError as e:
             log.warning("File %s tidak bisa dibuka: %s", doc.request_id, e)
             _resolve_open_issues(db, doc)
@@ -808,6 +809,11 @@ def process_document(document_id: uuid.UUID, extractor: InvoiceExtractor, retry_
             extraction = _save_extraction(db, doc, data, duration_ms)
         extraction.ai_input_tokens = (extraction.ai_input_tokens or 0) + usage["input_tokens"]
         extraction.ai_output_tokens = (extraction.ai_output_tokens or 0) + usage["output_tokens"]
+        if usage["input_tokens"] or usage["output_tokens"]:
+            # Model dan biaya dicatat saat dibaca: estimasi lama tetap benar walau model/harga diganti nanti
+            cost, extraction.ai_model = ai_client.reading_cost(usage)
+            if cost is not None:
+                extraction.ai_cost_usd = (extraction.ai_cost_usd or 0) + Decimal(str(round(cost, 6)))
         if manual or errors:
             log.warning("AI tidak membaca %s (AI %s): %s", doc.request_id, "menyala" if ai_on else "dimatikan",
                         "; ".join(errors))

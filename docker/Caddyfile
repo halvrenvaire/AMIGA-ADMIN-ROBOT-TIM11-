@@ -1,0 +1,15 @@
+# Dibuat untuk docker-compose.yml. SITE_ADDRESS = nama domain (HTTPS otomatis dari Let's Encrypt) atau :80 (tanpa domain)
+{$SITE_ADDRESS::80} {
+	encode gzip
+	# Reimburse: sampai 20 bukti x 10 MB dalam satu unggahan
+	request_body {
+		max_size 210MB
+	}
+	reverse_proxy app:3000 {
+		# Pembacaan AI dan Asisten bisa butuh puluhan detik
+		transport http {
+			read_timeout 180s
+			write_timeout 180s
+		}
+	}
+}

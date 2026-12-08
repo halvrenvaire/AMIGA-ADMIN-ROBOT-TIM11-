@@ -1,4 +1,4 @@
-"""Penyimpanan file PDF invoice (dan nanti voucher): folder lokal atau bucket S3."""
+"""Penyimpanan file PDF invoice dan voucher: folder lokal, bucket Amazon S3, atau penyimpanan S3-compatible."""
 from pathlib import Path
 
 import boto3
@@ -19,10 +19,12 @@ def _local_path(key: str) -> Path:
     return path
 
 
-def _s3():
+def s3_client():
+    """Klien Amazon S3, atau penyimpanan S3-compatible (MinIO, Cloudflare R2, Wasabi) bila S3_ENDPOINT_URL diisi."""
     return boto3.client(
         "s3",
         region_name=settings.aws_region,
+        endpoint_url=settings.s3_endpoint_url or None,
         aws_access_key_id=settings.aws_access_key or None,
         aws_secret_access_key=settings.aws_secret_access_key or None,
     )
@@ -31,7 +33,7 @@ def _s3():
 def save(key: str, data: bytes, content_type: str = "application/pdf") -> None:
     if settings.storage_backend == "s3":
         try:
-            _s3().put_object(Bucket=settings.aws_bucket, Key=key, Body=data, ContentType=content_type)
+            s3_client().put_object(Bucket=settings.aws_bucket, Key=key, Body=data, ContentType=content_type)
         except (BotoCoreError, ClientError) as e:
             raise StorageError(f"Gagal menyimpan ke S3: {e}") from e
         return
@@ -43,7 +45,7 @@ def save(key: str, data: bytes, content_type: str = "application/pdf") -> None:
 def load(key: str) -> bytes:
     if settings.storage_backend == "s3":
         try:
-            return _s3().get_object(Bucket=settings.aws_bucket, Key=key)["Body"].read()
+            return s3_client().get_object(Bucket=settings.aws_bucket, Key=key)["Body"].read()
         except (BotoCoreError, ClientError) as e:
             raise StorageError(f"Gagal membaca dari S3: {e}") from e
     try:

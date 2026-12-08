@@ -10,7 +10,9 @@ log = logging.getLogger(__name__)
 TEXT_EXTENSIONS = (".md", ".txt")
 S3_EXTENSIONS = (".md", ".txt", ".pdf")
 # Catatan internal tim pengembang di docs/, bukan pengetahuan untuk Asisten AI
-NOT_KNOWLEDGE = {"TASKS.md"}
+# Bukan pengetahuan untuk Asisten (dokumen proyek dan panduan teknis server, Tahap 25)
+NOT_KNOWLEDGE = {"TASKS.md", "HANDOVER.md", "vps_deployment_guide.md", "panduan_kunci_openai.md",
+                 "panduan_domain_dns.md", "panduan_ganti_model_ai.md", "panduan_docker.md"}
 
 
 def _pdf_to_text(data: bytes) -> str:

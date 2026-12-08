@@ -12,10 +12,13 @@ from decimal import Decimal, InvalidOperation
 from itertools import combinations
 
 from app.config import settings
-from app.services.bedrock_client import BedrockClient, BedrockError
+from app.services.ai_client import AIError
 from app.services.invoice_splitter import PageInfo, Segment, _is_tax_serial, find_segments, split_pages
 
 log = logging.getLogger(__name__)
+
+# Kunci token AI per panggilan; fallback_* = bagian yang dibaca model cadangan (AI_FALLBACK_MODEL)
+USAGE_KEYS = ("input_tokens", "output_tokens", "fallback_input_tokens", "fallback_output_tokens")
 
 SYSTEM_PROMPT = """Kamu adalah Invoice Verification Officer berpengalaman di bagian keuangan (back office).
 Tugasmu dua, berurutan:
@@ -639,16 +642,35 @@ def parse_scan(text: str, first: int, last: int) -> ScanResult:
 
 
 class InvoiceExtractor:
-    def __init__(self, bedrock: BedrockClient):
-        self.bedrock = bedrock
+    def __init__(self, ai):
+        self.ai = ai  # klien dari ai_client.make_ai_client() (OpenAI atau Bedrock)
 
     def _read(self, system_prompt: str, pdf_bytes: bytes, instruction: str, max_tokens: int, usage: dict) -> str:
-        """Panggil AI dan tambahkan token yang terpakai ke `usage` (bila klien Bedrock melaporkannya).
-        `usage` dikirim per panggilan, bukan disimpan di objek: satu extractor dipakai bersama oleh proses paralel."""
-        reader = getattr(self.bedrock, "read_pdf_usage", None)
+        """Panggil AI dan tambahkan token yang terpakai ke `usage` (bila kliennya melaporkannya).
+        `usage` dikirim per panggilan, bukan disimpan di objek: satu extractor dipakai bersama oleh proses paralel.
+        Bila model utama gagal dan AI_FALLBACK_MODEL diisi, panggilan diulang sekali dengan model cadangan."""
+        try:
+            return self._read_with(None, system_prompt, pdf_bytes, instruction, max_tokens, usage)
+        except AIError as e:
+            fallback = settings.ai_fallback_model
+            if not fallback or fallback == settings.reader_model:
+                raise
+            log.warning("Model %s gagal membaca PDF (%s); dicoba dengan model cadangan %s",
+                        settings.reader_model, e, fallback)
+            used: dict = {}
+            text = self._read_with(fallback, system_prompt, pdf_bytes, instruction, max_tokens, used)
+            for key in ("input_tokens", "output_tokens"):
+                usage[key] = usage.get(key, 0) + used.get(key, 0)
+                usage[f"fallback_{key}"] = usage.get(f"fallback_{key}", 0) + used.get(key, 0)
+            return text
+
+    def _read_with(self, model: str | None, system_prompt: str, pdf_bytes: bytes, instruction: str,
+                   max_tokens: int, usage: dict) -> str:
+        options = {"model": model} if model else {}
+        reader = getattr(self.ai, "read_pdf_usage", None)
         if reader is None:
-            return self.bedrock.read_pdf(system_prompt, pdf_bytes, instruction, max_tokens=max_tokens)
-        text, used = reader(system_prompt, pdf_bytes, instruction, max_tokens=max_tokens)
+            return self.ai.read_pdf(system_prompt, pdf_bytes, instruction, max_tokens=max_tokens, **options)
+        text, used = reader(system_prompt, pdf_bytes, instruction, max_tokens=max_tokens, **options)
         for key in ("input_tokens", "output_tokens"):
             usage[key] = usage.get(key, 0) + int(used.get(key) or 0)
         return text
@@ -660,7 +682,7 @@ class InvoiceExtractor:
                                               account=TOTAL_ACCOUNT_FIELDS if include_account else "")
         try:
             text = self._read(SCAN_SYSTEM_PROMPT, pdf_bytes, instruction, SCAN_MAX_TOKENS, usage)
-        except BedrockError as e:
+        except AIError as e:
             raise ExtractionError(str(e)) from e
         result = parse_scan(text, first, last)
         result.usage = usage
@@ -678,7 +700,7 @@ class InvoiceExtractor:
                 text = self._read(TOTAL_SYSTEM_PROMPT, pdf_bytes, instruction + extra, TOTAL_ONLY_MAX_TOKENS, usage)
             else:
                 text = self._read(SYSTEM_PROMPT, pdf_bytes, INSTRUCTION + extra, settings.extraction_max_tokens, usage)
-        except BedrockError as e:
+        except AIError as e:
             raise ExtractionError(str(e)) from e
         result = parse_response(text)
         if mode == "TOTAL_ONLY":
@@ -731,14 +753,14 @@ class InvoiceExtractor:
             for _ in range(2):
                 try:
                     return self.read_page(pages[i], page_usage[i])
-                except BedrockError as e:
+                except AIError as e:
                     log.warning("Halaman %d gagal diperiksa: %s", i + 1, e)
             return None
 
         with ThreadPoolExecutor(max_workers=max(1, settings.ai_split_workers)) as pool:
             infos = list(pool.map(check, range(len(pages))))
         for u in page_usage:
-            for key in ("input_tokens", "output_tokens"):
+            for key in USAGE_KEYS:
                 usage[key] = usage.get(key, 0) + int(u.get(key) or 0)
         failed = sum(info is None for info in infos)
         if failed:
@@ -761,7 +783,7 @@ class InvoiceExtractor:
                               {} if usage is None else usage)
             match = re.search(r"\{.*\}", text, re.DOTALL)
             answer = json.loads(match.group(0)) if match else {}
-        except (BedrockError, json.JSONDecodeError):
+        except (AIError, json.JSONDecodeError):
             return  # pembacaan pertama tetap dipakai; selisih dilaporkan verifikasi sistem
         candidates = [
             _charge_line(to_text(item.get("description")), to_decimal(item.get("subtotal")),

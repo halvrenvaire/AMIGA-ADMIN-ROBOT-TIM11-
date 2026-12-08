@@ -23,7 +23,7 @@ from app.schemas.schemas import (
 )
 from app.services.access_rules import ALL_CLIENT_ROLES, ASSISTANT_ROLES, accessible_client_ids
 from app.services import data_query_service
-from app.services.bedrock_client import BedrockError
+from app.services.ai_client import AIError
 from app.services.history_service import HistoryService
 from app.services.qa_memory_service import QAMemoryService, is_not_found_answer
 from app.services.queue_service import assistant_context
@@ -107,7 +107,7 @@ def _format_memory(memory: list[dict]) -> str:
 def ask_agent(body: AskRequest, request: Request, user: User = Depends(assistant_user),
               db: Session = Depends(get_db)):
     indexing = request.app.state.indexing
-    bedrock = request.app.state.bedrock
+    ai = request.app.state.ai
     store = indexing.get_store()
     if store.is_empty():
         raise HTTPException(503, "Index dokumen belum siap. Jalankan POST /reindex terlebih dahulu.")
@@ -116,7 +116,7 @@ def ask_agent(body: AskRequest, request: Request, user: User = Depends(assistant
     memory_service = QAMemoryService(db)
     index_version = indexing.status()["last_indexed_at"] or "unknown"
     try:
-        question_embedding = bedrock.embed(body.question)
+        question_embedding = ai.embed(body.question)
         results = store.search(question_embedding, top_k=settings.rag_top_k)
         past = history.get_history(body.session_id, last_n=settings.rag_history_turns * 2, user_id=user.id)
         # Converse API mewajibkan percakapan dimulai dari pesan user
@@ -129,7 +129,7 @@ def ask_agent(body: AskRequest, request: Request, user: User = Depends(assistant
         # System Admin: data administrasi (pengguna, klien) dan SOP, tanpa data dokumen (PRD bagian 2)
         doc_access = bool(user.roles - {Role.SYSTEM_ADMIN})
         roles = ", ".join(sorted(r.value for r in user.roles))
-        plan = data_query_service.parse_plan(bedrock.generate(
+        plan = data_query_service.parse_plan(ai.generate(
             data_query_service.planner_prompt(user.full_name, roles, user.roles),
             past + [{"role": "user", "content": body.question}], max_tokens=200, temperature=0.0,
         ))
@@ -156,12 +156,12 @@ def ask_agent(body: AskRequest, request: Request, user: User = Depends(assistant
             system_prompt += DATA_SECTION.format(data=data)
         # Model kecil lebih patuh pada instruksi di akhir pesan; hanya dikirim ke model, tidak disimpan di riwayat
         question = body.question + (QUERY_REMINDER if query is not None else "")
-        answer = bedrock.generate(
+        answer = ai.generate(
             system_prompt,
             past + [{"role": "user", "content": question}],
             max_tokens=settings.rag_max_answer_tokens,
         )
-    except BedrockError:
+    except AIError:
         raise HTTPException(503, "Layanan AI sedang tidak tersedia. Coba lagi beberapa saat lagi.")
 
     history.add_turn(body.session_id, body.question, answer, user_id=user.id,

@@ -325,6 +325,10 @@ class Extraction(Base):
     # Token AI yang terpakai untuk membaca pengajuan ini (akumulasi termasuk baca ulang), untuk estimasi biaya
     ai_input_tokens: Mapped[int | None] = mapped_column(Integer)
     ai_output_tokens: Mapped[int | None] = mapped_column(Integer)
+    # Model pembaca dan biaya saat dibaca (Tahap 25), supaya estimasi biaya lama tidak berubah saat model/harga diganti.
+    # Kosong = dibaca sebelum Tahap 25 (biaya dihitung dengan harga sekarang).
+    ai_model: Mapped[str | None] = mapped_column(String(150))
+    ai_cost_usd: Mapped[Decimal | None] = mapped_column(Numeric(12, 6))
 
     document: Mapped[Document] = relationship(back_populates="extraction")
     line_items: Mapped[list["LineItem"]] = relationship(

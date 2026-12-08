@@ -7,7 +7,8 @@ import pytest
 from app.config import settings
 from app.services.bedrock_client import BedrockClient
 
-pytestmark = pytest.mark.integration
+pytestmark = [pytest.mark.integration,
+              pytest.mark.skipif(settings.ai_provider != "bedrock", reason="AI_PROVIDER bukan bedrock")]
 
 
 @pytest.fixture(scope="module")

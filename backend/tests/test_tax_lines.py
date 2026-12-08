@@ -7,7 +7,7 @@ import json
 from decimal import Decimal
 
 from app.models import IssueCode
-from app.services.bedrock_client import BedrockError
+from app.services.ai_client import AIError
 from app.services.extraction_service import InvoiceExtractor, complete_with_charges, parse_response, ExtractedLine
 from app.services.verification import InvoiceData, verify
 
@@ -95,7 +95,7 @@ def test_no_followup_when_totals_already_match():
 
 
 def test_followup_failure_keeps_first_reading():
-    bedrock = FakeBedrock(answer(ITEM), BedrockError("timeout"))
+    bedrock = FakeBedrock(answer(ITEM), AIError("timeout"))
     result = InvoiceExtractor(bedrock).extract(b"%PDF-")
     assert subtotals(result) == [Decimal("855000")] and result.total == Decimal("949050")
 

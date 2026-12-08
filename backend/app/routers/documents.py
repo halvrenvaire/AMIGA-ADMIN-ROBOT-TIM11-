@@ -33,7 +33,7 @@ from app.services import (
     voucher_service,
 )
 from app.services.access_rules import accessible_client_ids
-from app.services.bedrock_client import BedrockError
+from app.services.ai_client import AIError
 from app.services.extraction_service import ExtractedInvoice
 from app.services.account_check import check_account, payee_checks
 from app.services.document_processing import (
@@ -847,8 +847,8 @@ def suggest_line_taxes_ai(document_id: uuid.UUID, position: int, request: Reques
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Belum ada baris rincian untuk dianalisis.")
     valid = {code for code, r in tax_service.rates(db).items() if r.is_active}
     try:
-        items = tax_service.suggest_lines_ai(request.app.state.bedrock, data, valid)
-    except (BedrockError, AttributeError) as e:
+        items = tax_service.suggest_lines_ai(request.app.state.ai, data, valid)
+    except (AIError, AttributeError) as e:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE,
                             "Layanan AI sedang tidak tersedia. Saran berbasis aturan tetap dapat Anda gunakan, "
                             "atau pilih jenis PPh secara manual.") from e

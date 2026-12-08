@@ -11,7 +11,7 @@ import pytest
 
 from app.main import app
 from app.services import tax_service
-from app.services.bedrock_client import BedrockError
+from app.services.ai_client import AIError
 from app.services.extraction_service import ExtractedLine
 from tests.test_documents import api, detail, extractor, invoice, send, tx, upload  # noqa: F401
 from tests.test_reference import approve
@@ -63,7 +63,7 @@ def test_ai_recommendation_is_saved_as_suggestion_only(extractor, monkeypatch):
             return '{"lines": [{"no": 1, "code": "NONE", "reason": "Pembelian barang"}, ' \
                    '{"no": 2, "code": "PPH21", "reason": "Jasa pemasangan"}]}'
 
-    monkeypatch.setattr(app.state, "bedrock", FakeBedrock(), raising=False)
+    monkeypatch.setattr(app.state, "ai", FakeBedrock(), raising=False)
     r = api(PIC).post(f"/documents/{doc_id}/files/1/tax/ai-suggest")
     assert r.status_code == 200
     data = r.json()["files"][0]["data"]
@@ -83,9 +83,9 @@ def test_ai_unavailable_returns_clear_message(extractor, monkeypatch):
 
     class Down:
         def generate(self, *a, **kw):
-            raise BedrockError("kredensial ditolak")
+            raise AIError("kredensial ditolak")
 
-    monkeypatch.setattr(app.state, "bedrock", Down(), raising=False)
+    monkeypatch.setattr(app.state, "ai", Down(), raising=False)
     r = api(PIC).post(f"/documents/{doc_id}/files/1/tax/ai-suggest")
     assert r.status_code == 503 and "Saran berbasis aturan tetap dapat Anda gunakan" in r.json()["detail"]
     assert detail(doc_id)["files"][0]["data"]["line_suggestions"][1]["code"] == "PPH23"

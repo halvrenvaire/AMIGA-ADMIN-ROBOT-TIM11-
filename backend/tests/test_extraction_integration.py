@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from app.services.bedrock_client import BedrockClient
+from app.services.ai_client import make_ai_client
 from app.services.extraction_service import InvoiceExtractor
 from app.services.verification import normalize
 
@@ -23,7 +23,7 @@ SAMPLES = {inv.filename: inv for inv in INVOICES}
 
 @pytest.fixture(scope="module")
 def extractor():
-    return InvoiceExtractor(BedrockClient())
+    return InvoiceExtractor(make_ai_client())
 
 
 def test_normal_invoice_is_read_completely_within_15_seconds(extractor):

@@ -10,7 +10,7 @@ Dokumen acuan lain: [BRD v3.0](../readme/BRD_AMIGA_Robot_Admin_v3.0.pdf) · [PRD
 - Saat tugas selesai: centang, isi kolom commit, perbarui ringkasan progres, lalu commit dan push.
 - Nomor `#1`–`#12` merujuk ke nomor masukan owner di dokumen ringkasan.
 
-_Terakhir diperbarui: 6 Des 2026_
+_Terakhir diperbarui: 8 Des 2026_
 
 ---
 
@@ -41,6 +41,7 @@ _Terakhir diperbarui: 6 Des 2026_
 | 21 | Review Tahap 20 (6 Nov): tabel voucher bebas diubah (uraian PPh, baris tambahan, nominal PPh), sorot baris bukti aktif, unggah bukti tambahan di draf, dialog di dalam aplikasi, perbaikan Terapkan saran sistem, cara hitung PPh per voucher, tata letak lampiran global 1–10, lampiran ganda cukup sekali | Besar | 12/12 | ✅ |
 | 22 | Panduan dalam aplikasi per peran (PIC, Finance Reviewer, Service Lead): Pusat Panduan, alur lintas halaman yang membuka tab, penanda Klik/Isi/Periksa, bisa diputar ulang | Sedang | 7/7 | ✅ |
 | 23 | Feedback klien 6 Des: ganti pajak di draf banyak bukti, nomor & nama pengaju di voucher, biaya tanpa lampiran sebelum Ajukan, "PPh" jadi "Pajak", Peruntukan, kolom Tanggal & Qty | Sedang | 8/8 | ✅ belum di-commit; U23.1 (format nomor voucher) masih dibahas |
+| 25 | Lepas dari AWS: deploy di VPS klien (skrip + Docker), AI pindah ke OpenAI `gpt-6-luna` (Bedrock alternatif), model dan biaya AI per pengajuan, panduan kunci OpenAI, domain, ganti model | Besar | 12/13 | 🔄 belum di-commit; T25.12 butuh kunci OpenAI asli |
 
 ---
 
@@ -128,6 +129,7 @@ _Terakhir diperbarui: 6 Des 2026_
 | T8.4 | Perbarui SOP (`docs/sop.md`) untuk alur draf dan pajak (termasuk PPN dan PPh per baris, Tahap 9), isi manual saat AI bermasalah, dan konfirmasi beberapa vendor (Tahap 10), lalu jalankan `POST /reindex` | [ ] | Asisten AI menjawab dari SOP |
 | T8.5 | Deploy ulang ke EC2 (`git pull` lalu skrip deploy) | [ ] | Skrip deploy disimpan lokal (diabaikan git) |
 | T8.8 | Perbarui BRD/PRD/SOP/User Guide untuk Tahap 20: PPN dihapus, PPh dipotong/ditambahkan per bukti, tabel voucher dan lampiran diatur PIC, layar pengisian bertab (layar penuh, pop up bukti, penanda kelengkapan); jalankan `POST /reindex` setelah SOP diubah; Tahap 21 (PPh per voucher, tabel voucher bebas diubah, lampiran global) dan Tahap 22 (panduan dalam aplikasi per peran, Pusat Panduan); Tahap 23 (istilah "Pajak" untuk label umum, langkah Periksa sebelum diajukan, biaya tanpa lampiran, Peruntukan, kop voucher Nomor/Nama/Nominal, kolom Tanggal dan Qty) | [ ] | Dari T20.12 dan T23.6 |
+| T8.9 | Perbarui BRD/PRD/User Guide untuk Tahap 25: AI bawaan OpenAI (`gpt-6-luna`, embedding `text-embedding-3-small`), Bedrock alternatif, server VPS klien (bukan EC2), model dan biaya per pengajuan di kartu Biaya AI; `docs/user-guide/build_user_guide.py` masih menyebut Nova/Titan | [ ] | Dari T25.13 |
 
 ## Tahap 20 — Feedback 6 Nov 2026: layar pengisian ala Accurate, PPN dihapus, PPh ditambahkan, tabel & lampiran voucher bisa diatur
 
@@ -675,6 +677,126 @@ Frontend `frontend/cypress/e2e/tahap23.cy.ts`:
 - **Test layar**: `frontend/cypress/e2e/tahap23.cy.ts` (T23-01..04) ditulis, tetapi Cypress belum bisa dijalankan di lingkungan eksekusi (unduhan binary diblokir). Skenario yang sama dicek dengan Playwright + Chrome: label Pajak, H1 di layar (PPh 23 → PPh 21 dihitung ulang), dialog sebelum Ajukan (Kembali tidak mengajukan; Biaya Admin Bank 25.000 + catatan menaikkan total lalu status Siap Direview), penanda tanpa lampiran dan kolom Tanggal/Qty, biaya tanpa lampiran dari form Unggah; tanpa galat halaman dan dialog browser.
 - **Belum dikerjakan**: U23.1 format nomor voucher (usulan desain terpisah untuk dibahas). `cypress/e2e/uat.cy.ts` dan `system.cy.ts` masih mencari tombol lama "Ajukan untuk Direview" sejak sebelum Tahap 23; tidak diubah.
 
+## Tahap 25 — Lepas dari AWS: deploy di VPS klien, AI pindah ke OpenAI (8 Des 2026)
+
+Status: **dieksekusi 8 Des 2026 (belum di-commit).** Rencana dan jawaban Naufal atas Q25.1–Q25.7 dan U25.1–U25.6 di 25.H–25.I, catatan eksekusi di 25.J. Wireframe: https://claude.ai/artifact/AMsLzQdF8S5TdoZHN2JZec (3 papan).
+
+### 25.A Pemahaman permintaan (Langkah 1)
+
+1. **Daftar produk AWS yang dipakai** (25.B), karena sulit dirawat.
+2. **Aplikasi dipasang di VPS milik klien, tanpa AWS.** Panduan E2E dari VPS kosong, satu skrip `.sh`, dan daftar semua konfigurasi. Klien mulai dari data kosong; server EC2 dimatikan.
+3. **AI pindah ke OpenAI** dengan model setara yang dipakai sekarang sebagai bawaan, bisa diganti lewat `.env`, dan **tidak galat saat model diganti-ganti**. Bedrock tetap ada sebagai alternatif.
+4. Panduan tambahan: cara mendapatkan kunci OpenAI dari nol, cara membeli domain dan mengatur DNS dari nol, pencegahan bila OpenAI diblokir jaringan klien, Docker beserta untung-ruginya, dan cara mengganti model ke depan.
+
+### 25.B Produk AWS yang dipakai sebelum Tahap 25
+
+| Produk AWS | Wajib? | Dipakai untuk | Pengganti |
+| --- | --- | --- | --- |
+| Amazon Bedrock: **Nova Lite** | Wajib bila AI menyala | Baca invoice (PDF/foto, pindai per 5 halaman, pisah invoice gabungan), saran pajak, Asisten `/ask` dan `/ask-agent` | OpenAI `gpt-6-luna` |
+| Amazon Bedrock: **Titan Text Embeddings V2** (hanya `us-east-1`) | Wajib untuk Asisten | Indeks SOP (FAISS), memori tanya-jawab | OpenAI `text-embedding-3-small`, 1024 dimensi |
+| **Amazon S3** | Opsional (bawaan mati) | File unggahan bila `STORAGE_BACKEND=s3`; dokumen SOP bila `AWS_BUCKET` diisi | Folder `storage/` + backup harian; atau S3-compatible lewat `S3_ENDPOINT_URL` |
+| **Amazon EC2** (Amazon Linux 2023) | Wajib di deploy lama | Web, API, bot, PostgreSQL, nginx | VPS Ubuntu/Debian (`scripts/deploy_vps.sh`) atau Docker |
+| **IAM role** (instance profile) | Wajib di EC2 | Izin Bedrock/S3 tanpa access key | `OPENAI_API_KEY` |
+| **IMDSv2**, **Session Manager**, **Security Group** | Pendukung | IP publik di skrip, terminal, port | `DOMAIN`/`PUBLIC_URL`, SSH, firewall VPS/`ufw` |
+
+Tidak dipakai: RDS, Textract, SES, Lambda, CloudWatch, ECR/ECS, Route 53, Secrets Manager.
+
+### 25.C Library (Langkah 2)
+
+| Kebutuhan | Dipakai | Alasan |
+| --- | --- | --- |
+| Memanggil OpenAI | **`openai==3.66.0` (satu-satunya library baru)** | SDK resmi: retry 429/5xx, timeout, `base_url` untuk Azure/gateway |
+| Test tanpa internet | `httpx2.MockTransport` (ikut terpasang bersama `openai`) | Request dan response diperiksa persis tanpa library mock baru |
+| Bedrock dan S3 | `boto3` (tetap) | `AI_PROVIDER=bedrock`, `STORAGE_BACKEND=s3`, S3-compatible |
+| Docker | `postgres:16-alpine`, `caddy:2-alpine`, `python:3.12-slim`, `node:22-alpine` | Image resmi; Caddy mengurus HTTPS otomatis |
+| Backup di luar VPS | `rclone` (paket distro, hanya bila `BACKUP_REMOTE` diisi) | Satu alat untuk Google Drive, OneDrive, NAS, object storage |
+| Frontend | Tidak ada library/komponen baru. Kartu biaya memakai `components/AiCostCard.tsx` yang sudah ada | |
+
+### 25.D Langkah perubahan (Langkah 3)
+
+- `app/config.py`: `AI_PROVIDER` (bawaan `openai`), `OPENAI_API_KEY`, `OPENAI_BASE_URL`, `OPENAI_REASONING_EFFORT`, `OPENAI_TIMEOUT_SECONDS`, `OPENAI_MAX_RETRIES`, `AI_FALLBACK_MODEL`, `S3_ENDPOINT_URL`. `LLM_MODEL`/`EMBED_MODEL` kosong = bawaan penyedia; `AI_PRICE_*` kosong = harga dari tabel. Validator menolak nama model penyedia lain dan `AI_PROVIDER` tak dikenal. Properti `reader_model`.
+- `app/services/ai_models.py` (baru): bawaan per penyedia, pemeriksaan nama model, tabel harga per 1 juta token (cocok awalan terpanjang, abaikan awalan region Bedrock).
+- `app/services/ai_client.py` (baru): `AIError`, `make_ai_client()`, harga dan biaya model pembaca, `status()`.
+- `app/services/openai_client.py` (baru): `embed`, `generate`, `read_pdf`, `read_pdf_usage` (PDF sebagai bagian `file` base64). Parameter yang ditolak model (`temperature`, `reasoning_effort`, `max_completion_tokens`→`max_tokens`, `dimensions`) dibuang/diganti lalu dicoba ulang, diingat per model. Galat dibungkus `AIError` dengan penyebab dalam bahasa sederhana.
+- `bedrock_client.py`: melempar `AIError`, menerima `model=` untuk model cadangan.
+- **Ganti nama (Q25.6)**: `BedrockError` → `AIError`, `app.state.bedrock` → `app.state.ai`, parameter/atribut `bedrock` → `ai` di `extraction_service`, `tax_service`, `document_processing`, `indexing_service`, router `ask`, `ask_agent`, `documents`, `reindex`, dan 9 file test. Perilaku tidak berubah.
+- `extraction_service.InvoiceExtractor._read`: model cadangan `AI_FALLBACK_MODEL` bila model utama melempar `AIError`.
+- `indexing_service.build_index`: indeks SOP dibangun ulang bila `embed_model` atau `embed_dimension` di meta berbeda; klien S3 tidak dibuat bila `AWS_BUCKET` kosong (VPS tanpa kredensial AWS).
+- `qa_memory_service.search`: memori dengan panjang vektor berbeda dilewati.
+- **U25.4**: kolom `extractions.ai_model` dan `extractions.ai_cost_usd` (migrasi `b8e3f1a6c205`), diisi `document_processing` saat AI membaca. `metrics_service.ai_usage` memakai biaya tersimpan (pengajuan lama: token × harga sekarang), menambah `ai` (penyedia, model, sumber harga) dan `models` (rincian per model).
+- **U25.3**: `AiCostCard.tsx` menampilkan "Model: OpenAI · gpt-6-luna (cadangan …) · embedding …", rincian per model bila lebih dari satu, peringatan bila harga model belum diketahui. Perkiraan rupiah di dialog "Pisahkan invoice" (`DocumentPage.tsx`) mengikuti harga model dari `/health`, bukan angka Nova Lite tetap.
+- `/api/health`: `ai_provider`, `reader_model`, `ai_input_idr_per_1k`.
+- **U25.2**: `storage.s3_client()` (dulu `_s3`) memakai `S3_ENDPOINT_URL`; dipakai juga oleh indeks SOP.
+- `scripts/deploy_vps.sh` (baru), `scripts/deploy_ec2.sh` (menulis `AI_PROVIDER=bedrock`), `Dockerfile`, `docker-compose.yml`, `docker/entrypoint.sh`, `docker/Caddyfile`, `.env.docker.example`, `.dockerignore`.
+- Dokumen: `docs/vps_deployment_guide.md`, `docs/panduan_kunci_openai.md`, `docs/panduan_domain_dns.md`, `docs/panduan_ganti_model_ai.md`, `docs/panduan_docker.md`; README, `.env.example`, `ec2_deployment_guide.md` (catatan alternatif), `pytest.ini`.
+
+### 25.E Daftar tugas (Langkah 4)
+
+| ID | Tugas | Status | Commit |
+| --- | --- | --- | --- |
+| T25.1 | `config.py`: `AI_PROVIDER` (OpenAI bawaan), `OPENAI_*`, bawaan model & harga per penyedia, tolak nama model penyedia lain | [x] | belum di-commit |
+| T25.2 | `ai_models.py`, `ai_client.py`, `openai_client.py`; Bedrock jadi alternatif dengan antarmuka sama | [x] | belum di-commit |
+| T25.3 | Ganti nama `BedrockError`/`app.state.bedrock` → `AIError`/`app.state.ai` (Q25.6) | [x] | belum di-commit |
+| T25.4 | `openai` di `requirements.txt`/`pyproject.toml`; `.env.example` | [x] | belum di-commit |
+| T25.5 | Tahan ganti model: parameter yang ditolak, embedding tanpa `dimensions`, indeks SOP dibangun ulang, memori beda panjang dilewati, model cadangan (U25.5) | [x] | belum di-commit |
+| T25.6 | Model dan biaya per pengajuan (U25.4, migrasi) + kartu biaya AI menyebut model (U25.3) + `/health` | [x] | belum di-commit |
+| T25.7 | Penyimpanan S3-compatible `S3_ENDPOINT_URL` (U25.2) | [x] | belum di-commit |
+| T25.8 | `scripts/deploy_vps.sh`: cek blokir OpenAI di awal, `HTTPS_PROXY`, backup harian + rclone (U25.6), IPv6 opsional; diuji jalan penuh | [x] | belum di-commit |
+| T25.9 | Docker Compose + Caddy (U25.1) dan panduan untung-rugi | [x] | belum di-commit (belum diuji build, lihat 25.J) |
+| T25.10 | Panduan: VPS E2E, kunci OpenAI dari nol, domain & DNS dari nol, ganti model, Docker | [x] | belum di-commit |
+| T25.11 | Test otomatis (25.F), `tsc`, `vite build` | [x] | belum di-commit |
+| T25.12 | Uji setara Nova Lite vs `gpt-6-luna` dengan invoice `samples/` dan kunci OpenAI asli; kalibrasi `QA_MEMORY_MIN_SCORE` | [ ] | butuh kunci OpenAI (25.J) |
+| T25.13 | Catat di Tahap 8: BRD/PRD/buku panduan menyebut OpenAI dan VPS (T8.9) | [x] | belum di-commit |
+
+### 25.F Test (Langkah 6)
+
+- `backend/tests/test_openai_client.py` (18 test, tanpa internet): body embedding (`model`, `dimensions`), embedding tanpa `dimensions` diulang dan diingat, pemetaan pesan sistem/riwayat, `reasoning_effort` kosong tidak dikirim, `temperature`/`reasoning_effort` ditolak lalu diulang tanpa parameter itu, `max_completion_tokens` → `max_tokens`, 400 lain tidak diulang, PDF base64 + token terpakai + `EXTRACTION_MODEL_ID`, model eksplisit, 401/429/404/500 dan putus jaringan jadi `AIError` dengan penyebab, jawaban kosong, kunci kosong gagal saat dipanggil (bukan saat start), `OPENAI_BASE_URL`.
+- `backend/tests/test_tahap25.py` (26 test): bawaan OpenAI dan Bedrock, model kustom, nama model penyedia lain ditolak (4 kasus), harga kosong = tabel, `.env.example` bisa dimuat, `AI_PROVIDER` tak dikenal, `make_ai_client`, tabel harga (snapshot, awalan region, awalan terpanjang), harga `.env` menimpa tabel, model cadangan dipakai / tanpa cadangan jatuh ke manual, indeks dipakai ulang bila model sama dan dibangun ulang bila model atau dimensi berubah, memori beda panjang dilewati, model + biaya tersimpan per pengajuan dan tidak berubah saat model diganti, `/health`, `S3_ENDPOINT_URL`; review: biaya model cadangan dihitung dengan harganya sendiri, indeks gagal cepat bila AI tidak terjangkau, panduan server tidak jadi pengetahuan Asisten.
+- Skrip: `bash -n` dan `shellcheck -S warning` untuk `deploy_vps.sh` dan `deploy_ec2.sh`; `docker compose config`.
+
+
+### 25.G Wireframe (Langkah 5)
+
+Artifact 3 papan: https://claude.ai/artifact/AMsLzQdF8S5TdoZHN2JZec. (1) Kartu Biaya AI di Dashboard dengan baris "Model: OpenAI · gpt-6-luna · embedding text-embedding-3-small", rincian per model bila pernah ganti model, dan peringatan bila harga model belum ada di tabel. (2) Keluaran `deploy_vps.sh` langkah demi langkah, termasuk peringatan bila OpenAI diblokir. (3) Alur ganti model: ubah `.env` → restart → indeks SOP dibangun ulang otomatis → pengajuan lama tetap mencatat model lamanya.
+
+### 25.H Open questions (dijawab Naufal, 8 Des 2026)
+
+| ID | Pertanyaan | Jawaban |
+| --- | --- | --- |
+| Q25.1 | OS VPS klien? | Anggap Ubuntu. Tulis juga pencegahan bila OpenAI diblokir jaringan (vps_deployment_guide §7) |
+| Q25.2 | Model bawaan `gpt-6-luna`? | Ya |
+| Q25.3 | Kunci OpenAI milik siapa? | Akun klien; buat panduan dapat kunci dari nol (`panduan_kunci_openai.md`) |
+| Q25.4 | Pindah data dari server lama? | Tidak, klien mulai kosong |
+| Q25.5 | Sudah punya domain? | Belum; buat panduan beli domain dan DNS E2E (`panduan_domain_dns.md`) |
+| Q25.6 | Ganti nama `BedrockError`/`app.state.bedrock`? | Ganti; yang penting tidak error saat ganti-ganti model |
+| Q25.7 | Nasib EC2/Bedrock? | EC2 dimatikan; OpenAI bawaan, Bedrock alternatif dengan dokumen yang kuat |
+
+### 25.I Usulan (keputusan Naufal)
+
+| ID | Usulan | Keputusan |
+| --- | --- | --- |
+| U25.1 | Docker Compose + Caddy sebagai jalur kedua | Masuk, dengan panduan untung-rugi (`panduan_docker.md`) |
+| U25.2 | Penyimpanan S3-compatible lewat `S3_ENDPOINT_URL` | Masuk |
+| U25.3 | Kartu Biaya AI menyebut model | Masuk, dengan catatan model bisa diganti (`panduan_ganti_model_ai.md`) |
+| U25.4 | Simpan model dan biaya per pengajuan | Masuk |
+| U25.5 | Model cadangan `AI_FALLBACK_MODEL` | Masuk, kosong secara bawaan |
+| U25.6 | Backup harian + salinan di luar server (rclone) | Masuk |
+
+### 25.J Catatan eksekusi
+
+- Suite backend `pytest -m "not integration"`: **545 lulus** (501 lama + 44 baru), 18 integrasi dilewati. `npm run build` lulus. `shellcheck` bersih.
+- `deploy_vps.sh` diuji jalan penuh di Ubuntu 24.04 (sandbox, systemd distub). Tiga bug ditemukan lalu diperbaiki: paket `openai` belum ada di `requirements.txt`, nginx gagal di server tanpa IPv6 (`listen [::]:80` kini opsional), `nginx reload` saat nginx belum aktif (kini restart). Backup harian jalan; rclone gagal seperti seharusnya karena remote belum diatur.
+- Sandbox memblokir `api.openai.com`, jadi jalur "OpenAI diblokir" ikut teruji: skrip memberi peringatan di awal dan `/health` berstatus degraded. Panggilan OpenAI sungguhan **belum** pernah dicoba.
+- Docker: `docker compose config` lulus, tetapi `docker build`/`up` **belum diuji** (tidak ada daemon Docker di sandbox).
+- Review ulang sebelum serah terima (8 Des 2026), 5 temuan diperbaiki:
+  1. Model cadangan: token dan biaya dihitung dengan harga model utama, dan nama model tercatat salah. Kini token model cadangan dicatat terpisah (`USAGE_KEYS`) dan `ai_client.reading_cost()` menghitung tiap bagian dengan harga modelnya sendiri.
+  2. Indeks SOP saat OpenAI tidak terjangkau: semua chunk dicoba (masing-masing dengan retry) sehingga server bisa lama sekali belum melayani. Kini satu embedding dicoba dulu dan gagal cepat.
+  3. Batas waktu sambungan OpenAI ikut 120 detik; firewall yang membuang paket membuat tiap panggilan menunggu lama. Kini sambungan dibatasi 15 detik (`openai.Timeout`), baca tetap `OPENAI_TIMEOUT_SECONDS`.
+  4. Daftar parameter yang ditolak model diubah thread lain saat sedang dibaca (bisa `RuntimeError`); kini dibaca dari salinan.
+  5. Lima panduan server baru ikut terindeks sebagai pengetahuan Asisten; kini dikecualikan seperti `TASKS.md` (`NOT_KNOWLEDGE`). Catatan: `ec2_deployment_guide.md` sudah terindeks sejak sebelum Tahap 25 dan tidak diubah.
+- Serah terima: `docs/HANDOVER.md` (ringkasan untuk tim IT klien), tautan di README.
+- T25.12 terbuka: uji akurasi `gpt-6-luna` dibanding Nova Lite dengan invoice `samples/`, dan kalibrasi `QA_MEMORY_MIN_SCORE` untuk embedding OpenAI, butuh kunci OpenAI asli.
+
 ---
 
 ## Riwayat pembaruan
@@ -723,3 +845,5 @@ Frontend `frontend/cypress/e2e/tahap23.cy.ts`:
 | 6 Nov 2026 | Hash `845ebb5` diisi untuk Tahap 22 |
 | 6 Des 2026 | Tahap 23 ditambahkan (rencana, belum dieksekusi): feedback klien 5 poin, dugaan penyebab H1–H3, langkah, test, open questions Q23.1–Q23.5, usulan U23.1–U23.5, wireframe 3 papan |
 | 6 Des 2026 | Tahap 23 dieksekusi (T23.1–T23.8 selesai, belum di-commit): H1–H3 terbukti dan diperbaiki, label Pajak di web dan bot, kop voucher Nomor/Nama/Peruntukan/Nominal, kolom Tanggal dan Qty, dialog Periksa sebelum diajukan, biaya tanpa lampiran di Unggah dan dialog dengan catatan untuk Reviewer, panduan diperbarui; U23.1 masih dibahas |
+| 8 Des 2026 | Tahap 25 ditambahkan (rencana): daftar produk AWS, rencana VPS + OpenAI, open questions Q25.1–Q25.7, usulan U25.1–U25.6, wireframe 3 papan |
+| 8 Des 2026 | Tahap 25 dieksekusi (T25.1–T25.11, T25.13 selesai, belum di-commit): OpenAI bawaan dan Bedrock alternatif, tahan ganti model, model dan biaya per pengajuan, S3-compatible, `deploy_vps.sh` diuji penuh, Docker Compose, 5 panduan baru, review ulang (5 perbaikan), `docs/HANDOVER.md`; 545 test lulus. T25.12 menunggu kunci OpenAI |

@@ -21,7 +21,7 @@ from pypdf import PdfReader, PdfWriter
 from app.config import settings
 from app.models import Document, DocumentFile
 from app.services import storage
-from app.services.extraction_service import ExtractedInvoice, _positive, fee_from_amounts
+from app.services.extraction_service import USAGE_KEYS, ExtractedInvoice, _positive, fee_from_amounts
 from app.services.verification import normalize
 
 log = logging.getLogger(__name__)
@@ -72,7 +72,7 @@ def scan(extractor, pdf: bytes, include_account: bool, usage: dict) -> tuple[lis
         last = min(first + step - 1, limit)
         chunk = pdf if (first, last) == (1, total_pages) else cut_pages(pdf, first, last)
         result = extractor.scan_chunk(chunk, first, last, include_account=include_account)
-        for k in ("input_tokens", "output_tokens"):
+        for k in USAGE_KEYS:
             usage[k] = usage.get(k, 0) + int((result.usage or {}).get(k) or 0)
         if general is None:
             general = result.document
@@ -122,7 +122,7 @@ def confirm_front_pages(extractor, pdf: bytes, found: list[ExtractedInvoice], ch
     with ThreadPoolExecutor(max_workers=max(1, settings.ai_split_workers)) as pool:
         infos = list(pool.map(check, range(len(pages))))
     for u in page_usage:
-        for k in ("input_tokens", "output_tokens"):
+        for k in USAGE_KEYS:
             usage[k] = usage.get(k, 0) + int(u.get(k) or 0)
     fronts = [(p, info) for p, info in zip(pages, infos) if info is not None and info.starts_invoice]
     matches: dict[int, tuple[int, object]] = {}  # indeks invoice hasil pindai → (halaman, info halaman depan)

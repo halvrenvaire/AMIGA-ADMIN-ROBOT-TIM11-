@@ -24,7 +24,7 @@ def test_similar_question_from_other_session_uses_old_answer_as_reference(client
 
     assert [m["question"] for m in body["memory_refs"]] == ["Apa itu QUEUED?"]
     assert body["memory_refs"][0]["score"] >= 0.70
-    system = app.state.bedrock.last_system
+    system = app.state.ai.last_system
     assert "Tanya-jawab sebelumnya yang mirip" in system
     assert "jawaban untuk: Apa itu QUEUED?" in system
 
@@ -33,7 +33,7 @@ def test_unrelated_question_gets_no_reference(client, session_id):
     _ask(client, "Apa itu QUEUED?", f"{session_id}-a")
     body = _ask(client, "Apakah voucher sama dengan persetujuan bayar?", f"{session_id}-b")
     assert body["memory_refs"] == []
-    assert "Tanya-jawab sebelumnya" not in app.state.bedrock.last_system
+    assert "Tanya-jawab sebelumnya" not in app.state.ai.last_system
 
 
 def test_follow_up_question_is_not_stored_or_matched(client, session_id):
@@ -49,7 +49,7 @@ def test_not_found_answer_is_not_stored(client, session_id):
         def generate(self, system_prompt, messages, **kw):
             return "Informasi tersebut tidak ada di dokumen SOP."
 
-    app.state.bedrock = NotFoundBedrock()
+    app.state.ai = NotFoundBedrock()
     body = _ask(client, "Berapa harga saham QUEUED?", session_id)
     assert body["answer_id"] is None
     assert "tidak ditemukan di dokumen SOP" in body["memory_note"]

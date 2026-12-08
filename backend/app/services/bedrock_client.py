@@ -1,4 +1,4 @@
-"""Wrapper Amazon Bedrock: embedding (Titan Embeddings) dan generate jawaban (Nova)."""
+"""Wrapper Amazon Bedrock (penyedia alternatif, AI_PROVIDER=bedrock): embedding (Titan Embeddings) dan jawaban (Nova)."""
 import json
 
 import boto3
@@ -6,10 +6,7 @@ from botocore.config import Config
 from botocore.exceptions import BotoCoreError, ClientError
 
 from app.config import settings
-
-
-class BedrockError(Exception):
-    """Panggilan ke Bedrock gagal; router mengubahnya menjadi HTTP 503."""
+from app.services.ai_client import AIError
 
 
 class BedrockClient:
@@ -35,7 +32,7 @@ class BedrockClient:
                 contentType="application/json",
             )
         except (ClientError, BotoCoreError) as e:
-            raise BedrockError(f"Embedding gagal: {e}") from e
+            raise AIError(f"Embedding gagal: {e}") from e
         return json.loads(response["body"].read())["embedding"]
 
     def generate(
@@ -54,19 +51,20 @@ class BedrockClient:
                 inferenceConfig={"maxTokens": max_tokens, "temperature": temperature, "topP": 0.9},
             )
         except (ClientError, BotoCoreError) as e:
-            raise BedrockError(f"Generate jawaban gagal: {e}") from e
+            raise AIError(f"Generate jawaban gagal: {e}") from e
         return response["output"]["message"]["content"][0]["text"].strip()
 
-    def read_pdf(self, system_prompt: str, pdf_bytes: bytes, instruction: str, max_tokens: int) -> str:
+    def read_pdf(self, system_prompt: str, pdf_bytes: bytes, instruction: str, max_tokens: int,
+                 model: str | None = None) -> str:
         """Kirim PDF langsung ke model (Converse API, blok dokumen) dan kembalikan teks jawabannya."""
-        return self.read_pdf_usage(system_prompt, pdf_bytes, instruction, max_tokens)[0]
+        return self.read_pdf_usage(system_prompt, pdf_bytes, instruction, max_tokens, model=model)[0]
 
     def read_pdf_usage(self, system_prompt: str, pdf_bytes: bytes, instruction: str,
-                       max_tokens: int) -> tuple[str, dict]:
+                       max_tokens: int, model: str | None = None) -> tuple[str, dict]:
         """Seperti read_pdf, ditambah token yang terpakai ({"input_tokens", "output_tokens"}) untuk estimasi biaya."""
         try:
             response = self.llm_runtime.converse(
-                modelId=settings.extraction_model_id or settings.llm_model,
+                modelId=model or settings.reader_model,
                 system=[{"text": system_prompt}],
                 messages=[{"role": "user", "content": [
                     {"document": {"format": "pdf", "name": "invoice", "source": {"bytes": pdf_bytes}}},
@@ -75,7 +73,7 @@ class BedrockClient:
                 inferenceConfig={"maxTokens": max_tokens, "temperature": 0.0},
             )
         except (ClientError, BotoCoreError) as e:
-            raise BedrockError(f"Membaca PDF gagal: {e}") from e
+            raise AIError(f"Membaca PDF gagal: {e}") from e
         usage = response.get("usage") or {}
         return (response["output"]["message"]["content"][0]["text"].strip(),
                 {"input_tokens": usage.get("inputTokens", 0), "output_tokens": usage.get("outputTokens", 0)})

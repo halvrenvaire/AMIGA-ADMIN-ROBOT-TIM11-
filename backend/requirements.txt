@@ -6,7 +6,8 @@ psycopg[binary]==3.2.10
 pydantic-settings==2.11.0
 python-multipart==0.0.20
 python-dotenv==1.1.1
-boto3==1.40.45
+boto3==1.40.45  # hanya untuk AI_PROVIDER=bedrock dan STORAGE_BACKEND=s3
+openai==3.66.0  # penyedia AI bawaan (Tahap 25)
 pypdf==6.1.1
 fpdf2==2.8.4
 pyjwt==2.10.1

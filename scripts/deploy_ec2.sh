@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Deploy AMIGA Robot Admin ke EC2 (Amazon Linux 2023). Panduan lengkap: docs/ec2_deployment_guide.md
+# Deploy AMIGA Robot Admin ke EC2 (Amazon Linux 2023), AI lewat Amazon Bedrock. Panduan lengkap: docs/ec2_deployment_guide.md
+# Server klien tanpa AWS (cara utama sejak Tahap 25): scripts/deploy_vps.sh
 #
 # Jalankan dari terminal Session Manager, sebagai ec2-user, di root repo hasil git clone:
 #     bash scripts/deploy_ec2.sh            # web app di port 80 (nginx -> aplikasi di 127.0.0.1:3000)
@@ -126,7 +127,9 @@ REINDEX_API_KEY=$(rand 24)
 STORAGE_BACKEND=local
 LOCAL_STORAGE_DIR=../storage
 
-# AWS: kredensial dari IAM role server (JANGAN isi access key di sini)
+# AWS: kredensial dari IAM role server (JANGAN isi access key di sini). Server EC2 memakai Bedrock;
+# penyedia bawaan aplikasi sejak Tahap 25 adalah OpenAI (lihat docs/vps_deployment_guide.md)
+AI_PROVIDER=bedrock
 AWS_REGION=us-east-1
 AWS_BUCKET=
 # Nova Lite (bisa membaca PDF/foto invoice). Nova Micro hanya teks, tidak bisa membaca invoice.
@@ -161,6 +164,7 @@ env_default SEED_DEFAULT_PASSWORD "$(rand 12)"
 env_default REINDEX_API_KEY "$(rand 24)"
 env_default STORAGE_BACKEND local
 env_default LOCAL_STORAGE_DIR ../storage
+env_default AI_PROVIDER bedrock
 env_default AWS_REGION us-east-1
 env_default LLM_MODEL us.amazon.nova-lite-v1:0
 env_default LLM_REGION us-east-1

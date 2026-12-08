@@ -115,7 +115,7 @@ def test_cannot_reassign_exception_document(docs):
 @pytest.fixture
 def assistant(tx):
     fake = FakeBedrock()
-    app.state.bedrock = fake
+    app.state.ai = fake
     app.state.indexing = FakeIndexing(_store())
     return fake
 
@@ -178,7 +178,7 @@ class PlannerBedrock(FakeBedrock):
 
 
 def ask_with_plan(email, question, plan):
-    app.state.bedrock = PlannerBedrock(plan)
+    app.state.ai = PlannerBedrock(plan)
     app.state.indexing = FakeIndexing(_store())
     return ask(email, question)
 
@@ -191,7 +191,7 @@ def test_query_reviewer_progress(docs):
     [table] = body["data_tables"]
     assert table["columns"][:2] == ["Nama", "Menunggu review"]
     assert sum(int(r[1].split()[0]) for r in table["rows"]) == 2  # dua dokumen READY
-    assert "HASIL QUERY DATA" in app.state.bedrock.last_system
+    assert "HASIL QUERY DATA" in app.state.ai.last_system
 
 
 def test_query_submitter_progress_counts_by_status(docs):
@@ -233,7 +233,7 @@ def test_sop_plan_or_unreadable_plan_falls_back(docs):
 def test_admin_never_gets_document_data(docs, plan):
     body = ask_with_plan("admin@amiga.test", "progres PIC?", plan)
     assert body["data_tables"] == [] and body["cards"] == []
-    assert "tidak tersedia untuk peran penanya" in app.state.bedrock.last_system
+    assert "tidak tersedia untuk peran penanya" in app.state.ai.last_system
 
 
 def test_admin_gets_user_and_client_overview(docs):
@@ -252,7 +252,7 @@ def test_admin_gets_user_and_client_overview(docs):
 def test_non_admin_cannot_query_admin_data(docs):
     body = ask_with_plan("lead@amiga.test", "ada berapa user?", '{"query": "pengguna"}')
     assert body["data_tables"] == []
-    assert "tidak tersedia untuk peran penanya" in app.state.bedrock.last_system
+    assert "tidak tersedia untuk peran penanya" in app.state.ai.last_system
 
 
 def test_query_document_detail(docs):
@@ -275,12 +275,12 @@ def test_follow_up_sees_previous_plan_and_data(docs):
     sid = "t-lanjutan-lead"
     lead = api("lead@amiga.test")
     app.state.indexing = FakeIndexing(_store())
-    app.state.bedrock = PlannerBedrock('{"query": "daftar_dokumen", "tenggat": "lewat"}')
+    app.state.ai = PlannerBedrock('{"query": "daftar_dokumen", "tenggat": "lewat"}')
     lead.post("/ask-agent", json={"question": "dokumen lewat tenggat?", "session_id": sid})
-    app.state.bedrock = PlannerBedrock('{"query": "detail_dokumen", "tenggat": "lewat"}')
+    app.state.ai = PlannerBedrock('{"query": "detail_dokumen", "tenggat": "lewat"}')
     body = lead.post("/ask-agent", json={"question": "tampilkan detail dokumen tersebut", "session_id": sid}).json()
 
-    previous = app.state.bedrock.planner_messages[-2]["content"]
+    previous = app.state.ai.planner_messages[-2]["content"]
     assert '"tenggat": "lewat"' in previous and a_problem["request_id"] in previous
     assert body["cards"][0]["request_id"] == a_problem["request_id"]
 
@@ -357,7 +357,7 @@ def test_pic_sees_only_reviewers_of_own_client(docs):
 
 def test_planner_knows_who_is_asking(docs):
     ask_with_plan("pic.alpha@amiga.test", "progres pengajuan saya", '{"query": "progres_pengguna", "orang": "Rina"}')
-    assert "Penanya: Rina (PIC Alpha) (peran: PIC_KLIEN)" in app.state.bedrock.planner_system
+    assert "Penanya: Rina (PIC Alpha) (peran: PIC_KLIEN)" in app.state.ai.planner_system
 
 
 def test_submitter_can_open_assistant_history(docs):

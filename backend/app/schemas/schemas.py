@@ -115,8 +115,12 @@ class HealthResponse(BaseModel):
     status: str
     database: str
     rag: IndexStatus
+    ai_provider: str  # "openai" atau "bedrock" (Tahap 25)
     llm_model: str
+    reader_model: str  # model pembaca invoice (EXTRACTION_MODEL_ID, atau LLM_MODEL bila kosong)
     embed_model: str
+    # Harga 1.000 token masuk model pembaca dalam rupiah (perkiraan biaya di layar); None bila harga belum diketahui
+    ai_input_idr_per_1k: float | None = None
 
 
 # --- Lihat isi database (hanya baca) ---

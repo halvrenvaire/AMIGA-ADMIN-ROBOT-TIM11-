@@ -28,7 +28,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from sqlalchemy import select
 
 from app.models import TaxRate
-from app.services.bedrock_client import BedrockError
+from app.services.ai_client import AIError
 
 log = logging.getLogger(__name__)
 
@@ -151,20 +151,20 @@ def suggest_by_rules(data: dict, reimburse: bool) -> Suggestion:
     return Suggestion(NONE, "Pembelian barang; umumnya tidak dipotong PPh", "aturan")
 
 
-def suggest(bedrock, items: list[dict], reimburse: bool, valid: set[str]) -> list[Suggestion]:
+def suggest(ai, items: list[dict], reimburse: bool, valid: set[str]) -> list[Suggestion]:
     """Saran jenis pajak untuk tiap invoice. Memakai AI bila tersedia; bila gagal, aturan kata kunci."""
     fallback = [with_service_fee_base(suggest_by_rules(d, reimburse), d) for d in items]
-    if reimburse or bedrock is None or not items:
+    if reimburse or ai is None or not items:
         return fallback
     listing = "\n".join(f"{i}. Vendor: {d.get('vendor_name') or '-'}; rincian: "
                         f"{'; '.join((li.get('description') or '-') for li in (d.get('line_items') or [])[:12]) or d.get('service_description') or d.get('description') or '-'}"
                         f"{'; imbalan jasa terpisah: ' + _money(fee_hint(d)[0]) if fee_hint(d)[0] else ''}"
                         for i, d in enumerate(items, start=1))
     try:
-        text = bedrock.generate(SYSTEM_PROMPT, [{"role": "user", "content": listing}], max_tokens=400, temperature=0)
+        text = ai.generate(SYSTEM_PROMPT, [{"role": "user", "content": listing}], max_tokens=400, temperature=0)
         match = re.search(r"\{.*\}", text, re.DOTALL)
         answers = (json.loads(match.group(0)) if match else {}).get("invoices") or []
-    except (BedrockError, json.JSONDecodeError, AttributeError) as e:
+    except (AIError, json.JSONDecodeError, AttributeError) as e:
         log.info("Saran pajak AI gagal, memakai aturan: %s", e)
         return fallback
     result = []
@@ -393,16 +393,16 @@ Jawab HANYA JSON: {"lines": [{"no": 1, "code": "...", "reason": "alasan singkat 
 untuk semua nomor baris yang diberikan."""
 
 
-def suggest_lines_ai(bedrock, data: dict, valid: set[str]) -> list[dict | None]:
+def suggest_lines_ai(ai, data: dict, valid: set[str]) -> list[dict | None]:
     """Saran PPh per baris dari AI. Baris yang tidak dijawab AI dengan kode sah memakai aturan kata kunci.
-    Melempar BedrockError bila layanan AI tidak tersedia (layar menampilkan pesan dan tetap memakai aturan)."""
+    Melempar AIError bila layanan AI tidak tersedia (layar menampilkan pesan dan tetap memakai aturan)."""
     rules = suggest_lines_by_rules(data, False)
     numbered = list(enumerate(data.get("line_items") or [], start=1))
     if not numbered:
         return rules
     listing = f"Vendor: {data.get('vendor_name') or '-'}\n" + "\n".join(
         f"{n}. {li.get('description') or '-'}" for n, li in numbered[:80])
-    text = bedrock.generate(LINE_PROMPT, [{"role": "user", "content": listing}], max_tokens=1500, temperature=0)
+    text = ai.generate(LINE_PROMPT, [{"role": "user", "content": listing}], max_tokens=1500, temperature=0)
     match = re.search(r"\{.*\}", text, re.DOTALL)
     try:
         answers = (json.loads(match.group(0)) if match else {}).get("lines") or []

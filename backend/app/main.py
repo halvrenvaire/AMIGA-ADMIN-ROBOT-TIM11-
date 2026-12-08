@@ -10,7 +10,7 @@ from app.routers import (
     admin, ask, ask_agent, auth, clients, dashboard, database, documents, health, reference, reindex, review, telegram,
     vouchers,
 )
-from app.services.bedrock_client import BedrockClient
+from app.services.ai_client import make_ai_client
 from app.services.extraction_service import InvoiceExtractor
 from app.services.indexing_service import IndexingService
 
@@ -20,9 +20,10 @@ log = logging.getLogger(__name__)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    app.state.bedrock = BedrockClient()
-    app.state.indexing = IndexingService(app.state.bedrock)
-    app.state.extractor = InvoiceExtractor(app.state.bedrock)
+    # Klien AI sesuai AI_PROVIDER (openai bawaan, bedrock alternatif); semua penyedia punya metode yang sama
+    app.state.ai = make_ai_client()
+    app.state.indexing = IndexingService(app.state.ai)
+    app.state.extractor = InvoiceExtractor(app.state.ai)
     try:
         # Muat index dari disk; bangun baru hanya bila belum pernah ada
         app.state.indexing.build_index(force=False)

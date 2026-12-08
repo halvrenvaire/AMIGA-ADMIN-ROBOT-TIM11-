@@ -8,7 +8,7 @@ from app.config import settings
 from app.db import SessionLocal
 from app.main import app
 from app.models import ConversationMessage, QAMemory
-from app.services.bedrock_client import BedrockError
+from app.services.ai_client import AIError
 from app.services.vector_store import VectorStore
 from tests.auth_helpers import auth_header
 
@@ -28,7 +28,7 @@ class FakeBedrock:
 
     def embed(self, text):
         if self.fail:
-            raise BedrockError("down")
+            raise AIError("down")
         return [1.0, 0.0] if "QUEUED" in text else [0.0, 1.0]
 
     def generate(self, system_prompt, messages, **kw):
@@ -65,7 +65,7 @@ def _store():
 def client():
     # Asisten hanya untuk peran internal; test memakai akun Finance Reviewer
     with TestClient(app, headers=auth_header("reviewer1@amiga.test")) as c:
-        app.state.bedrock = FakeBedrock()
+        app.state.ai = FakeBedrock()
         app.state.indexing = FakeIndexing(_store())
         yield c
 
@@ -95,13 +95,13 @@ def test_ask_returns_answer_and_ranked_sources(client, endpoint, session_id):
     assert body["session_id"] == session_id
     assert body["sources"][0]["chunk_index"] == 0
     assert body["sources"][0]["preview"].startswith("QUEUED")
-    assert "QUEUED: invoice sudah diunggah" in app.state.bedrock.last_system
+    assert "QUEUED: invoice sudah diunggah" in app.state.ai.last_system
 
 
 def test_second_question_includes_history(client, endpoint, session_id):
     client.post(endpoint, json={"question": "Apa itu QUEUED?", "session_id": session_id})
     client.post(endpoint, json={"question": "Lalu setelah itu?", "session_id": session_id})
-    msgs = app.state.bedrock.last_messages
+    msgs = app.state.ai.last_messages
     assert [m["role"] for m in msgs] == ["user", "assistant", "user"]
     assert msgs[0]["content"] == "Apa itu QUEUED?"
     assert msgs[-1]["content"] == "Lalu setelah itu?"
@@ -118,7 +118,7 @@ def test_ask_when_index_empty_returns_503(client, endpoint, session_id):
 
 
 def test_ask_when_bedrock_down_returns_503_without_leaking_detail(client, endpoint, session_id):
-    app.state.bedrock = FakeBedrock(fail=True)
+    app.state.ai = FakeBedrock(fail=True)
     r = client.post(endpoint, json={"question": "Apa itu QUEUED?", "session_id": session_id})
     assert r.status_code == 503
     assert "down" not in r.text

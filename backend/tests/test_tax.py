@@ -172,8 +172,8 @@ def test_ai_suggestion_is_used_when_valid_and_falls_back_to_rules():
     ai = tax_service.suggest(FakeBedrock('{"invoices": [{"code": "PPH4_2", "reason": "Sewa ruang kantor"}, '
                                          '{"code": "PPN99"}]}'), items, False, valid)
     assert [(s.code, s.source) for s in ai] == [("PPH4_2", "ai"), ("NONE", "aturan")]
-    from app.services.bedrock_client import BedrockError
-    rules = tax_service.suggest(FakeBedrock(BedrockError("mati")), items, False, valid)
+    from app.services.ai_client import AIError
+    rules = tax_service.suggest(FakeBedrock(AIError("mati")), items, False, valid)
     assert [(s.code, s.source) for s in rules] == [("PPH4_2", "aturan"), ("NONE", "aturan")]
 
 

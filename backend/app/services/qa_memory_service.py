@@ -53,6 +53,10 @@ class QAMemoryService:
         if not rows:
             return []
 
+        # Memori dari model embedding lain (panjang vektor berbeda) tidak bisa dibandingkan
+        rows = [r for r in rows if len(r.embedding or []) == len(embedding)]
+        if not rows:
+            return []
         # Jumlah tanya-jawab PoC masih kecil, jadi cukup dihitung di memori
         matrix = np.asarray([r.embedding for r in rows], dtype="float32")
         query = np.asarray(embedding, dtype="float32")
