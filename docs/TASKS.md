@@ -42,7 +42,7 @@ _Terakhir diperbarui: 8 Des 2026_
 | 22 | Panduan dalam aplikasi per peran (PIC, Finance Reviewer, Service Lead): Pusat Panduan, alur lintas halaman yang membuka tab, penanda Klik/Isi/Periksa, bisa diputar ulang | Sedang | 7/7 | ✅ |
 | 23 | Feedback klien 6 Des: ganti pajak di draf banyak bukti, nomor & nama pengaju di voucher, biaya tanpa lampiran sebelum Ajukan, "PPh" jadi "Pajak", Peruntukan, kolom Tanggal & Qty | Sedang | 8/8 | ✅ belum di-commit; U23.1 (format nomor voucher) masih dibahas |
 | 25 | Lepas dari AWS: deploy di VPS klien (skrip + Docker), AI pindah ke OpenAI `gpt-6-luna` (Bedrock alternatif), model dan biaya AI per pengajuan, panduan kunci OpenAI, domain, ganti model, serah terima | Besar | 12/13 | 🔄 `6e8792d`; T25.12 butuh kunci OpenAI asli |
-| 26 | Kotak tanda tangan voucher tidak terpisah dari tabel (mode Otomatis), ukuran huruf tabel bisa diatur dari pratinjau simulasi, test menyeluruh, docs serah terima disatukan | Sedang | 10/10 | ✅ belum di-commit |
+| 26 | Kotak tanda tangan voucher tidak terpisah dari tabel (mode Otomatis), ukuran huruf tabel bisa diatur dari pratinjau simulasi, test menyeluruh, docs serah terima disatukan | Sedang | 10/10 | ✅ `9686930` |
 
 ---
 
@@ -606,14 +606,14 @@ Urutan: 1 (bug, test dulu) → 4 (teks) → 2 (kop voucher) → 3 (dialog sebelu
 
 | ID | Tugas | Status | Commit |
 | --- | --- | --- | --- |
-| T23.1 | Test reproduksi ganti pajak di draf banyak bukti (H1–H3), lalu perbaiki yang terbukti | [x] | belum di-commit |
-| T23.2 | Teks "PPh" umum jadi "Pajak" di web dan bot Telegram (nama jenis tetap), petunjuk jenis pajak | [x] | belum di-commit |
-| T23.3 | Kop voucher: Nomor, Nama pengaju, Peruntukan, Tanggal, Nominal (voucher resmi dan simulasi) | [x] | belum di-commit |
-| T23.4 | Dialog "Periksa sebelum diajukan" dengan biaya tanpa lampiran dan catatan alasan | [x] | belum di-commit |
-| T23.5 | Test otomatis tiap fungsi (23.E), `tsc` dan `vite build` | [x] | belum di-commit |
+| T23.1 | Test reproduksi ganti pajak di draf banyak bukti (H1–H3), lalu perbaiki yang terbukti | [x] | `9686930` |
+| T23.2 | Teks "PPh" umum jadi "Pajak" di web dan bot Telegram (nama jenis tetap), petunjuk jenis pajak | [x] | `9686930` |
+| T23.3 | Kop voucher: Nomor, Nama pengaju, Peruntukan, Tanggal, Nominal (voucher resmi dan simulasi) | [x] | `9686930` |
+| T23.4 | Dialog "Periksa sebelum diajukan" dengan biaya tanpa lampiran dan catatan alasan | [x] | `9686930` |
+| T23.5 | Test otomatis tiap fungsi (23.E), `tsc` dan `vite build` | [x] | `9686930` |
 | T23.6 | Catat di Tahap 8: buku panduan dan SOP perlu memuat istilah Pajak dan langkah sebelum Ajukan | [x] | belum di-commit (T8.8) |
-| T23.7 | Usulan disetujui: Peruntukan di form Unggah (U23.2), kolom Tanggal dan Qty (U23.3), penanda "tanpa lampiran" untuk Reviewer (U23.4), biaya tanpa lampiran di form Unggah (U23.5) | [x] | belum di-commit |
-| T23.8 | Perbarui panduan dalam aplikasi (P1, P4, P5, R2) dan tutorial halaman | [x] | belum di-commit |
+| T23.7 | Usulan disetujui: Peruntukan di form Unggah (U23.2), kolom Tanggal dan Qty (U23.3), penanda "tanpa lampiran" untuk Reviewer (U23.4), biaya tanpa lampiran di form Unggah (U23.5) | [x] | `9686930` |
+| T23.8 | Perbarui panduan dalam aplikasi (P1, P4, P5, R2) dan tutorial halaman | [x] | `9686930` |
 
 ### 23.E Test singkat (Langkah 6, dijalankan saat eksekusi)
 
@@ -800,7 +800,7 @@ Artifact 3 papan: https://claude.ai/artifact/AMsLzQdF8S5TdoZHN2JZec. (1) Kartu B
 
 ## Tahap 26 — Kotak tanda tangan voucher tidak terpisah dari tabel, ukuran huruf bisa diatur dari pratinjau (8 Des 2026)
 
-Status: **selesai (belum di-commit).** Open questions sudah dijawab Naufal (26.H), usulan U26.1–U26.3 diterima dan dikerjakan. Hasil eksekusi di 26.J. Wireframe: https://claude.ai/artifact/PrAVRDDmv8Uw6unj39TuWK (2 papan).
+Status: **selesai (`9686930`).** Open questions sudah dijawab Naufal (26.H), usulan U26.1–U26.3 diterima dan dikerjakan. Hasil eksekusi di 26.J. Wireframe: https://claude.ai/artifact/PrAVRDDmv8Uw6unj39TuWK (2 papan).
 
 ### 26.A Pemahaman permintaan (Langkah 1)
 
@@ -840,16 +840,16 @@ Yang tidak berubah: kop voucher, huruf di dalam kotak tanda tangan, lampiran buk
 
 | ID | Tugas | Status | Commit |
 | --- | --- | --- | --- |
-| T26.1 | Render voucher mencatat halaman TOTAL dan kotak tanda tangan; gaya cetak dipisah | [x] | belum di-commit |
-| T26.2 | Mode Otomatis: ringkas → huruf turun sampai 7,5 pt → 2 baris terakhir ikut pindah | [x] | belum di-commit |
-| T26.3 | `documents.voucher_font_pt` + migrasi + validasi 7,5–11 dan hak ubah | [x] | belum di-commit |
-| T26.4 | `voucher-preview?font_pt=` + header `X-Voucher-Layout`; voucher resmi memakai pilihan tersimpan | [x] | belum di-commit |
-| T26.5 | Dialog Simulasi: Otomatis / angka − +, penanda satu halaman, jumlah halaman, Simpan | [x] | belum di-commit |
-| T26.6 | Panduan dalam aplikasi + SOP (`POST /reindex`) | [x] | belum di-commit |
-| T26.7 | Test otomatis (26.F), `tsc`, `vite build` | [x] | belum di-commit |
-| T26.8 | Usulan U26.1–U26.3: nomor halaman di kaki voucher, penanda "Voucher N hlm" di daftar draf, pratinjau tanpa lampiran saat mengatur huruf | [x] | belum di-commit |
-| T26.9 | Test menyeluruh aplikasi (backend, build, E2E 15 skenario di browser, AI tidak terjangkau) + perbaikan yang ditemukan | [x] | belum di-commit |
-| T26.10 | Docs serah terima disatukan di `docs/catatan-instalasi-untuk-amiga/` (+ panduan menjalankan lokal Windows/macOS/Linux), README diperbarui | [x] | belum di-commit |
+| T26.1 | Render voucher mencatat halaman TOTAL dan kotak tanda tangan; gaya cetak dipisah | [x] | `9686930` |
+| T26.2 | Mode Otomatis: ringkas → huruf turun sampai 7,5 pt → 2 baris terakhir ikut pindah | [x] | `9686930` |
+| T26.3 | `documents.voucher_font_pt` + migrasi + validasi 7,5–11 dan hak ubah | [x] | `9686930` |
+| T26.4 | `voucher-preview?font_pt=` + header `X-Voucher-Layout`; voucher resmi memakai pilihan tersimpan | [x] | `9686930` |
+| T26.5 | Dialog Simulasi: Otomatis / angka − +, penanda satu halaman, jumlah halaman, Simpan | [x] | `9686930` |
+| T26.6 | Panduan dalam aplikasi + SOP (`POST /reindex`) | [x] | `9686930` |
+| T26.7 | Test otomatis (26.F), `tsc`, `vite build` | [x] | `9686930` |
+| T26.8 | Usulan U26.1–U26.3: nomor halaman di kaki voucher, penanda "Voucher N hlm" di daftar draf, pratinjau tanpa lampiran saat mengatur huruf | [x] | `9686930` |
+| T26.9 | Test menyeluruh aplikasi (backend, build, E2E 15 skenario di browser, AI tidak terjangkau) + perbaikan yang ditemukan | [x] | `9686930` |
+| T26.10 | Docs serah terima disatukan di `docs/catatan-instalasi-untuk-amiga/` (+ panduan menjalankan lokal Windows/macOS/Linux), README diperbarui | [x] | `9686930` |
 
 ### 26.F Test (Langkah 6)
 
@@ -944,3 +944,4 @@ https://claude.ai/artifact/PrAVRDDmv8Uw6unj39TuWK. (1) Kondisi sekarang 13 baris
 | 8 Des 2026 | Hash `6e8792d` diisi untuk Tahap 25 |
 | 8 Des 2026 | Tahap 26 ditambahkan (rencana): penyebab kotak tanda tangan terpisah (12–17 baris), mode Otomatis, pengaturan ukuran huruf di simulasi, open questions Q26.1–Q26.5, usulan U26.1–U26.3, wireframe 2 papan |
 | 8 Des 2026 | Tahap 26 dieksekusi (T26.1–T26.10, belum di-commit): mode Otomatis dan ukuran huruf per pengajuan, U26.1–U26.3, test menyeluruh (572 backend, E2E 15/15), 6 perbaikan, docs serah terima disatukan di `docs/catatan-instalasi-untuk-amiga/` |
+| 8 Des 2026 | Hash `9686930` diisi untuk Tahap 26 |
