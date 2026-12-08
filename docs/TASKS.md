@@ -41,7 +41,7 @@ _Terakhir diperbarui: 8 Des 2026_
 | 21 | Review Tahap 20 (6 Nov): tabel voucher bebas diubah (uraian PPh, baris tambahan, nominal PPh), sorot baris bukti aktif, unggah bukti tambahan di draf, dialog di dalam aplikasi, perbaikan Terapkan saran sistem, cara hitung PPh per voucher, tata letak lampiran global 1–10, lampiran ganda cukup sekali | Besar | 12/12 | ✅ |
 | 22 | Panduan dalam aplikasi per peran (PIC, Finance Reviewer, Service Lead): Pusat Panduan, alur lintas halaman yang membuka tab, penanda Klik/Isi/Periksa, bisa diputar ulang | Sedang | 7/7 | ✅ |
 | 23 | Feedback klien 6 Des: ganti pajak di draf banyak bukti, nomor & nama pengaju di voucher, biaya tanpa lampiran sebelum Ajukan, "PPh" jadi "Pajak", Peruntukan, kolom Tanggal & Qty | Sedang | 8/8 | ✅ belum di-commit; U23.1 (format nomor voucher) masih dibahas |
-| 25 | Lepas dari AWS: deploy di VPS klien (skrip + Docker), AI pindah ke OpenAI `gpt-6-luna` (Bedrock alternatif), model dan biaya AI per pengajuan, panduan kunci OpenAI, domain, ganti model | Besar | 12/13 | 🔄 belum di-commit; T25.12 butuh kunci OpenAI asli |
+| 25 | Lepas dari AWS: deploy di VPS klien (skrip + Docker), AI pindah ke OpenAI `gpt-6-luna` (Bedrock alternatif), model dan biaya AI per pengajuan, panduan kunci OpenAI, domain, ganti model, serah terima | Besar | 12/13 | 🔄 `6e8792d`; T25.12 butuh kunci OpenAI asli |
 
 ---
 
@@ -679,7 +679,7 @@ Frontend `frontend/cypress/e2e/tahap23.cy.ts`:
 
 ## Tahap 25 — Lepas dari AWS: deploy di VPS klien, AI pindah ke OpenAI (8 Des 2026)
 
-Status: **dieksekusi 8 Des 2026 (belum di-commit).** Rencana dan jawaban Naufal atas Q25.1–Q25.7 dan U25.1–U25.6 di 25.H–25.I, catatan eksekusi di 25.J. Wireframe: https://claude.ai/artifact/AMsLzQdF8S5TdoZHN2JZec (3 papan).
+Status: **dieksekusi 8 Des 2026, commit `6e8792d`.** Rencana dan jawaban Naufal atas Q25.1–Q25.7 dan U25.1–U25.6 di 25.H–25.I, catatan eksekusi di 25.J. Wireframe: https://claude.ai/artifact/AMsLzQdF8S5TdoZHN2JZec (3 papan).
 
 ### 25.A Pemahaman permintaan (Langkah 1)
 
@@ -734,19 +734,19 @@ Tidak dipakai: RDS, Textract, SES, Lambda, CloudWatch, ECR/ECS, Route 53, Secret
 
 | ID | Tugas | Status | Commit |
 | --- | --- | --- | --- |
-| T25.1 | `config.py`: `AI_PROVIDER` (OpenAI bawaan), `OPENAI_*`, bawaan model & harga per penyedia, tolak nama model penyedia lain | [x] | belum di-commit |
-| T25.2 | `ai_models.py`, `ai_client.py`, `openai_client.py`; Bedrock jadi alternatif dengan antarmuka sama | [x] | belum di-commit |
-| T25.3 | Ganti nama `BedrockError`/`app.state.bedrock` → `AIError`/`app.state.ai` (Q25.6) | [x] | belum di-commit |
-| T25.4 | `openai` di `requirements.txt`/`pyproject.toml`; `.env.example` | [x] | belum di-commit |
-| T25.5 | Tahan ganti model: parameter yang ditolak, embedding tanpa `dimensions`, indeks SOP dibangun ulang, memori beda panjang dilewati, model cadangan (U25.5) | [x] | belum di-commit |
-| T25.6 | Model dan biaya per pengajuan (U25.4, migrasi) + kartu biaya AI menyebut model (U25.3) + `/health` | [x] | belum di-commit |
-| T25.7 | Penyimpanan S3-compatible `S3_ENDPOINT_URL` (U25.2) | [x] | belum di-commit |
-| T25.8 | `scripts/deploy_vps.sh`: cek blokir OpenAI di awal, `HTTPS_PROXY`, backup harian + rclone (U25.6), IPv6 opsional; diuji jalan penuh | [x] | belum di-commit |
-| T25.9 | Docker Compose + Caddy (U25.1) dan panduan untung-rugi | [x] | belum di-commit (belum diuji build, lihat 25.J) |
-| T25.10 | Panduan: VPS E2E, kunci OpenAI dari nol, domain & DNS dari nol, ganti model, Docker | [x] | belum di-commit |
-| T25.11 | Test otomatis (25.F), `tsc`, `vite build` | [x] | belum di-commit |
+| T25.1 | `config.py`: `AI_PROVIDER` (OpenAI bawaan), `OPENAI_*`, bawaan model & harga per penyedia, tolak nama model penyedia lain | [x] | `6e8792d` |
+| T25.2 | `ai_models.py`, `ai_client.py`, `openai_client.py`; Bedrock jadi alternatif dengan antarmuka sama | [x] | `6e8792d` |
+| T25.3 | Ganti nama `BedrockError`/`app.state.bedrock` → `AIError`/`app.state.ai` (Q25.6) | [x] | `6e8792d` |
+| T25.4 | `openai` di `requirements.txt`/`pyproject.toml`; `.env.example` | [x] | `6e8792d` |
+| T25.5 | Tahan ganti model: parameter yang ditolak, embedding tanpa `dimensions`, indeks SOP dibangun ulang, memori beda panjang dilewati, model cadangan (U25.5) | [x] | `6e8792d` |
+| T25.6 | Model dan biaya per pengajuan (U25.4, migrasi) + kartu biaya AI menyebut model (U25.3) + `/health` | [x] | `6e8792d` |
+| T25.7 | Penyimpanan S3-compatible `S3_ENDPOINT_URL` (U25.2) | [x] | `6e8792d` |
+| T25.8 | `scripts/deploy_vps.sh`: cek blokir OpenAI di awal, `HTTPS_PROXY`, backup harian + rclone (U25.6), IPv6 opsional; diuji jalan penuh | [x] | `6e8792d` |
+| T25.9 | Docker Compose + Caddy (U25.1) dan panduan untung-rugi | [x] | `6e8792d` (belum diuji build, lihat 25.J) |
+| T25.10 | Panduan: VPS E2E, kunci OpenAI dari nol, domain & DNS dari nol, ganti model, Docker | [x] | `6e8792d` |
+| T25.11 | Test otomatis (25.F), `tsc`, `vite build` | [x] | `6e8792d` |
 | T25.12 | Uji setara Nova Lite vs `gpt-6-luna` dengan invoice `samples/` dan kunci OpenAI asli; kalibrasi `QA_MEMORY_MIN_SCORE` | [ ] | butuh kunci OpenAI (25.J) |
-| T25.13 | Catat di Tahap 8: BRD/PRD/buku panduan menyebut OpenAI dan VPS (T8.9) | [x] | belum di-commit |
+| T25.13 | Catat di Tahap 8: BRD/PRD/buku panduan menyebut OpenAI dan VPS (T8.9) | [x] | `6e8792d` |
 
 ### 25.F Test (Langkah 6)
 
@@ -847,3 +847,4 @@ Artifact 3 papan: https://claude.ai/artifact/AMsLzQdF8S5TdoZHN2JZec. (1) Kartu B
 | 6 Des 2026 | Tahap 23 dieksekusi (T23.1–T23.8 selesai, belum di-commit): H1–H3 terbukti dan diperbaiki, label Pajak di web dan bot, kop voucher Nomor/Nama/Peruntukan/Nominal, kolom Tanggal dan Qty, dialog Periksa sebelum diajukan, biaya tanpa lampiran di Unggah dan dialog dengan catatan untuk Reviewer, panduan diperbarui; U23.1 masih dibahas |
 | 8 Des 2026 | Tahap 25 ditambahkan (rencana): daftar produk AWS, rencana VPS + OpenAI, open questions Q25.1–Q25.7, usulan U25.1–U25.6, wireframe 3 papan |
 | 8 Des 2026 | Tahap 25 dieksekusi (T25.1–T25.11, T25.13 selesai, belum di-commit): OpenAI bawaan dan Bedrock alternatif, tahan ganti model, model dan biaya per pengajuan, S3-compatible, `deploy_vps.sh` diuji penuh, Docker Compose, 5 panduan baru, review ulang (5 perbaikan), `docs/HANDOVER.md`; 545 test lulus. T25.12 menunggu kunci OpenAI |
+| 8 Des 2026 | Hash `6e8792d` diisi untuk Tahap 25 |
