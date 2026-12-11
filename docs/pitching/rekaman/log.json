@@ -1,0 +1,362 @@
+{
+ "catatan": "Rekaman aplikasi asli. PT Klien Alpha, akun, dan invoice adalah data demo fiktif. Detik dihitung sejak skrip rekam dimulai.",
+ "model_ai": "openai gpt-6-luna",
+ "request_id": "REQ-20261211-F0FAE3",
+ "lama_baca_ai_detik": 19.45,
+ "lama_dari_kirim_sampai_draf_detik": 20.37,
+ "hasil_ai": {
+  "vendor_name": "PT Sinar Logistik Nusantara",
+  "invoice_no": "SLN/INV/2026/11/0157",
+  "invoice_date": "2026-11-24",
+  "total": "49875000.00",
+  "bank_name": "Bank Negara Indonesia (BNI)",
+  "account_no": "0987654321",
+  "account_name": "PT Sinar Logistik Nusantara",
+  "jumlah_baris": 14,
+  "baris": [
+   {
+    "position": 1,
+    "description": "Sewa truk CDD Jakarta-Bandung (trip)",
+    "qty": "4.0000",
+    "unit_price": "3250000.00",
+    "subtotal": "13000000.00"
+   },
+   {
+    "position": 2,
+    "description": "Sewa truk Fuso Jakarta-Surabaya (trip)",
+    "qty": "2.0000",
+    "unit_price": "7800000.00",
+    "subtotal": "15600000.00"
+   },
+   {
+    "position": 3,
+    "description": "Jasa bongkar muat (ton)",
+    "qty": "18.0000",
+    "unit_price": "145000.00",
+    "subtotal": "2610000.00"
+   },
+   {
+    "position": 4,
+    "description": "Jasa pergudangan (palet/minggu)",
+    "qty": "40.0000",
+    "unit_price": "35000.00",
+    "subtotal": "1400000.00"
+   },
+   {
+    "position": 5,
+    "description": "Jasa packing kayu (peti)",
+    "qty": "6.0000",
+    "unit_price": "425000.00",
+    "subtotal": "2550000.00"
+   },
+   {
+    "position": 6,
+    "description": "Jasa wrapping palet (palet)",
+    "qty": "30.0000",
+    "unit_price": "95000.00",
+    "subtotal": "2850000.00"
+   },
+   {
+    "position": 7,
+    "description": "Jasa sortir dan labeling (koli)",
+    "qty": "24.0000",
+    "unit_price": "68000.00",
+    "subtotal": "1632000.00"
+   },
+   {
+    "position": 8,
+    "description": "Jasa cross-docking (koli)",
+    "qty": "12.0000",
+    "unit_price": "54000.00",
+    "subtotal": "648000.00"
+   },
+   {
+    "position": 9,
+    "description": "Jasa penanganan retur (koli)",
+    "qty": "5.0000",
+    "unit_price": "120000.00",
+    "subtotal": "600000.00"
+   },
+   {
+    "position": 10,
+    "description": "Asuransi kargo (pengiriman)",
+    "qty": "6.0000",
+    "unit_price": "250000.00",
+    "subtotal": "1500000.00"
+   },
+   {
+    "position": 11,
+    "description": "Biaya tol dan parkir (trip)",
+    "qty": "6.0000",
+    "unit_price": "310000.00",
+    "subtotal": "1860000.00"
+   },
+   {
+    "position": 12,
+    "description": "Jasa pengawalan muatan (trip)",
+    "qty": "2.0000",
+    "unit_price": "1200000.00",
+    "subtotal": "2400000.00"
+   },
+   {
+    "position": 13,
+    "description": "Jasa inventarisasi stok (jam)",
+    "qty": "15.0000",
+    "unit_price": "165000.00",
+    "subtotal": "2475000.00"
+   },
+   {
+    "position": 14,
+    "description": "Jasa dokumentasi dan administrasi",
+    "qty": "1.0000",
+    "unit_price": "750000.00",
+    "subtotal": "750000.00"
+   }
+  ]
+ },
+ "pajak": {
+  "diterapkan": {
+   "base": "49875000",
+   "code": "PPH23",
+   "mode": "invoice",
+   "name": "PPh 23",
+   "npwp": true,
+   "rate": "2",
+   "amount": "997500",
+   "method": "deduct",
+   "source": "auto",
+   "base_auto": true
+  },
+  "saran_ai": {
+   "code": "PPH23",
+   "name": "PPh 23",
+   "reason": "Vendor berbentuk PT; tagihan mencakup jasa logistik dan sewa kendaraan.",
+   "source": "ai"
+  },
+  "saran_per_baris_aturan_sistem": [
+   {
+    "code": "PPH23",
+    "reason": "Tagihan jasa oleh badan usaha",
+    "source": "aturan"
+   },
+   {
+    "code": "PPH23",
+    "reason": "Tagihan jasa oleh badan usaha",
+    "source": "aturan"
+   },
+   {
+    "code": "PPH23",
+    "reason": "Tagihan jasa oleh badan usaha",
+    "source": "aturan"
+   },
+   {
+    "code": "PPH23",
+    "reason": "Tagihan jasa oleh badan usaha",
+    "source": "aturan"
+   },
+   {
+    "code": "PPH23",
+    "reason": "Tagihan jasa oleh badan usaha",
+    "source": "aturan"
+   },
+   {
+    "code": "PPH23",
+    "reason": "Tagihan jasa oleh badan usaha",
+    "source": "aturan"
+   },
+   {
+    "code": "PPH23",
+    "reason": "Tagihan jasa oleh badan usaha",
+    "source": "aturan"
+   },
+   {
+    "code": "PPH23",
+    "reason": "Tagihan jasa oleh badan usaha",
+    "source": "aturan"
+   },
+   {
+    "code": "PPH23",
+    "reason": "Tagihan jasa oleh badan usaha",
+    "source": "aturan"
+   },
+   {
+    "code": "PPH23",
+    "reason": "Tagihan jasa oleh badan usaha",
+    "source": "aturan"
+   },
+   {
+    "code": "NONE",
+    "reason": "Barang; umumnya tidak dipotong PPh",
+    "source": "aturan"
+   },
+   {
+    "code": "PPH23",
+    "reason": "Tagihan jasa oleh badan usaha",
+    "source": "aturan"
+   },
+   {
+    "code": "PPH23",
+    "reason": "Tagihan jasa oleh badan usaha",
+    "source": "aturan"
+   },
+   {
+    "code": "PPH23",
+    "reason": "Tagihan jasa oleh badan usaha",
+    "source": "aturan"
+   }
+  ]
+ },
+ "voucher": {
+  "voucher_no": "VCH/2026/12/0001",
+  "generated_at": "2026-12-11T23:16:07.275554+07:00"
+ },
+ "ringkasan": {
+  "gross": "49875000.00",
+  "tax_total": "997500",
+  "added_total": "0",
+  "extra_total": "0",
+  "net": "48877500.00",
+  "lines": [
+   {
+    "invoice_no": "SLN/INV/2026/11/0157",
+    "name": "PPh 23",
+    "rate": "2",
+    "npwp": true,
+    "base": "49875000",
+    "amount": "997500",
+    "detail": null,
+    "method": "deduct"
+   }
+  ]
+ },
+ "reviewer": "Dewi (Finance Reviewer)",
+ "kendala": [],
+ "klip": {
+  "clip_A_unggah": {
+   "durasi_detik": 24.18,
+   "frame_asli": 913,
+   "jeda_terlama": 0.27,
+   "mb": 2.87
+  },
+  "clip_B_proses": {
+   "durasi_detik": 22.04,
+   "frame_asli": 924,
+   "jeda_terlama": 0.17,
+   "mb": 0.77
+  },
+  "clip_C_hasil": {
+   "durasi_detik": 39.54,
+   "frame_asli": 1348,
+   "jeda_terlama": 0.31,
+   "mb": 6.07
+  },
+  "clip_D_setujui": {
+   "durasi_detik": 33.17,
+   "frame_asli": 1229,
+   "jeda_terlama": 0.25,
+   "mb": 3.74
+  }
+ },
+ "langkah": [
+  {
+   "detik": 11.22,
+   "waktu": "2026-12-11T16:14:19.671Z",
+   "langkah": "A: dashboard PIC"
+  },
+  {
+   "detik": 13.43,
+   "waktu": "2026-12-11T16:14:21.881Z",
+   "langkah": "A: halaman Pembuatan voucher"
+  },
+  {
+   "detik": 19.97,
+   "waktu": "2026-12-11T16:14:28.421Z",
+   "langkah": "A: peruntukan diisi"
+  },
+  {
+   "detik": 23.46,
+   "waktu": "2026-12-11T16:14:31.909Z",
+   "langkah": "A: mode Rincian barang/jasa"
+  },
+  {
+   "detik": 27.47,
+   "waktu": "2026-12-11T16:14:35.917Z",
+   "langkah": "A: rekening + saran pajak otomatis aktif"
+  },
+  {
+   "detik": 31.15,
+   "waktu": "2026-12-11T16:14:39.598Z",
+   "langkah": "A: file PDF dipilih"
+  },
+  {
+   "detik": 34.53,
+   "waktu": "2026-12-11T16:14:42.982Z",
+   "langkah": "A: dikirim"
+  },
+  {
+   "detik": 35.44,
+   "waktu": "2026-12-11T16:14:43.883Z",
+   "langkah": "B: AI membaca"
+  },
+  {
+   "detik": 54.93,
+   "waktu": "2026-12-11T16:15:03.382Z",
+   "langkah": "B: selesai, status Draf"
+  },
+  {
+   "detik": 63.24,
+   "waktu": "2026-12-11T16:15:11.692Z",
+   "langkah": "C: data utama"
+  },
+  {
+   "detik": 64.95,
+   "waktu": "2026-12-11T16:15:13.397Z",
+   "langkah": "C: rincian mulai"
+  },
+  {
+   "detik": 70.87,
+   "waktu": "2026-12-11T16:15:19.322Z",
+   "langkah": "C: rincian selesai"
+  },
+  {
+   "detik": 76.11,
+   "waktu": "2026-12-11T16:15:24.561Z",
+   "langkah": "C: rekening"
+  },
+  {
+   "detik": 79.75,
+   "waktu": "2026-12-11T16:15:28.198Z",
+   "langkah": "C: tab Pajak"
+  },
+  {
+   "detik": 85.63,
+   "waktu": "2026-12-11T16:15:34.074Z",
+   "langkah": "C: saran pajak"
+  },
+  {
+   "detik": 93.45,
+   "waktu": "2026-12-11T16:15:41.898Z",
+   "langkah": "C: diajukan"
+  },
+  {
+   "detik": 98.24,
+   "waktu": "2026-12-11T16:15:46.687Z",
+   "langkah": "D: login reviewer Dewi (Finance Reviewer)"
+  },
+  {
+   "detik": 111.35,
+   "waktu": "2026-12-11T16:15:59.797Z",
+   "langkah": "D: dokumen dibuka"
+  },
+  {
+   "detik": 119.31,
+   "waktu": "2026-12-11T16:16:07.763Z",
+   "langkah": "D: disetujui"
+  },
+  {
+   "detik": 127.71,
+   "waktu": "2026-12-11T16:16:16.160Z",
+   "langkah": "D: voucher tampil"
+  }
+ ]
+}
